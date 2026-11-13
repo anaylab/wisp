@@ -150,6 +150,7 @@ struct WispSidebar: View {
             Destination(page: .home, symbolName: "sun.max", title: "Today"),
             Destination(page: .chat, symbolName: "bubble.left.and.bubble.right", title: "Chat"),
             Destination(page: .mail, symbolName: "envelope", title: "Inbox"),
+            Destination(page: .meetings, symbolName: "waveform", title: "Meetings"),
             Destination(page: .automations, symbolName: "bolt", title: "Automations"),
             Destination(page: .workflows, symbolName: "point.3.connected.trianglepath.dotted", title: "Workflows"),
             Destination(page: .canvas, symbolName: "graduationcap", title: "Canvas"),
@@ -689,6 +690,7 @@ struct WispSidebar: View {
         case .home: return "sun.max"
         case .chat: return "bubble.left.and.bubble.right"
         case .mail: return "envelope"
+        case .meetings: return "waveform"
         case .buddies: return "person.2"
         case .automations: return "bolt"
         case .canvas: return "graduationcap"
@@ -835,7 +837,8 @@ struct WispSidebar: View {
         let visibleSections = WispSection.visibleSections(advancedEnabled: advancedFeatures.isEnabled)
         let orderedBuddies = buddyGroups.visibleInDisplayOrder
         return ZStack {
-            ForEach(Array(visibleSections.enumerated()), id: \.element) { index, section in
+            // Digits only go to 9; a tenth section has no shortcut (a "10" key would crash).
+            ForEach(Array(visibleSections.prefix(9).enumerated()), id: \.element) { index, section in
                 Button("") { router.select(section) }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .option])
             }

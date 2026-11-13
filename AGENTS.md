@@ -972,6 +972,26 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   unless "Use Wisp's chat model" is on (labelled with where mail goes). State in `inbox.json` (0600, via `WispDemoMode`; demo mode never
   syncs); "Forget stored mail" deletes it. Today's Needs you shows "N important emails" (+ drafts ready). Not built yet: feeding
   senders into the Brain's people pages, choosing which Mail accounts, a notch surface. Tested by `Tests/MailInbox`.
+- **Meetings** (`Meetings/`, `WispWindow/Meetings/`, phase 2 of `docs/rowboat-merge-plan.md`, from Rowboat's note taker): notes for
+  calls. **It never records on its own.** `MeetingDetectionMonitor` (5s poll) reads which processes capture the mic (quiet mode's Core
+  Audio read) and, with Calendar access already given, events ±30 min with their attendees (EventKit, never prompts). A known meeting app
+  (Zoom, Teams, FaceTime, Slack, Webex, Discord, WhatsApp, Skype) on the mic for two readings, a browser on the mic during an event with
+  other people, or an event with others starting within a minute → `MeetingPanelController` (a never-key floating card, bottom right)
+  offers **Take notes / Not now**; an answered offer stays answered until the call ends. Meetings → **Take notes** starts one by hand. The
+  first recording shows a one-time notice (recording laws differ; tell people). `MeetingSession` records the mic (`AVAudioEngine`, *You*)
+  and the call (`AudioHardwareCreateProcessTap` on the meeting app's processes by bundle prefix, else every process but Wisp, through a
+  private aggregate device; *Them*; `NSAudioCaptureUsageDescription`; macOS asks once for System Audio Recording, and a refusal gives
+  silence, so a silent *Them* side is reported). Audio is kept only in memory (`MeetingChannelBuffer`); every ~30s each side is cut at its
+  quietest moment (`MeetingAudioWindowPolicy`), silent windows skipped, and decoded by the shared Parakeet engine into a live transcript.
+  The panel turns into a red-dot pill with the timer and Stop; a recording started for an app stops itself 90s after that app leaves the
+  mic. On stop the rest is decoded and one text-only call (local model by default, background priority; long meetings read in 12k-char
+  parts first) writes SUMMARY / DECISIONS / ACTION ITEMS / FOLLOW-UPS (`MeetingSummaryPrompt`, parsed leniently: same-line headings,
+  tasks repeated under Decisions/Follow-ups dropped). The user's own notes are never rewritten; the document is their notes first, then
+  Wisp's sections (`MeetingNotesDocument`). The meeting becomes an `event` page in the Brain (`.derivedFromUser`, append only) linked
+  from each named invitee's person page (calendar names only, never the model's; email-only invitees get none). Action items for "You"
+  are pre-ticked; **Add N to Reminders** is the user's click. `meetings.json` (0600, 200 kept, saves debounced, flushed on quit); a
+  meeting interrupted by quit is kept as failed with Try again. Measured: the 3B model wrote usable notes for a short call in 4–8s
+  (it can misassign an owner). Not built yet: meeting prep from Inbox threads, keeping audio, a notch indicator. Tested by `Tests/Meetings`.
 - **Email drafts** (`Email/`): "draft an email to sam about moving friday's meeting", "write me a quick email to my
   landlord…", "email mom saying …", "send sam an email about …", "reply to this email saying …", "email this page to sam" are
   recognised by `EmailDraftRequestParser` (pure, conservative; checked in `sendTranscriptToClaudeWithScreenshot` right before the
@@ -1509,6 +1529,12 @@ When the morning banner is built, `BrainMorningSuggestions` (`DynamicIsland/Brai
 | `MailInbox/MailInboxReader.swift` | ~540 | Reads Mail.app over `osascript` off main: probe, quick id check, recent messages (bulk "every message" reads), bodies (budgeted), own addresses + who the user wrote to; `message://` open; error mapping (-1743, not running, timeout + kill). |
 | `MailInbox/MailInboxEngine.swift` | ~620 | `MailInboxPreferences` and the `MailInboxEngine` singleton: 10-minute sync while Mail is open, rules then model sorting, drafts ahead, corrections, reply into the composer, `inbox.json`. |
 | `WispWindow/MailInbox/MailInboxPage.swift` | ~560 | The Inbox page: turn-on card, Important / Everything else list with draft chips, thread detail (Reply, Open in Mail, move), settings sheet. |
+| `Meetings/MeetingModel.swift` | ~575 | Pure meeting core: record/segment/summary types, `MeetingDetector` (which app or event to offer, titles, offer keys), `MeetingAudioWindowPolicy` (cut at the quietest moment, silence), `MeetingTranscriptText`, `MeetingSummaryPrompt` (chunking, prompts, lenient parsing, repeat removal, whose item), `MeetingNotesDocument`, `MeetingBrainPage`. Tested by `Tests/Meetings`. |
+| `Meetings/MeetingAudioCapture.swift` | ~380 | `MeetingChannelBuffer` (lock-guarded mono samples, windows), mic capture, the Core Audio process tap + private aggregate device for the call's sound, process lookups by bundle prefix. |
+| `Meetings/MeetingSession.swift` | ~470 | `MeetingPreferences` and the `MeetingSession` singleton: start/stop, live Parakeet decoding, summary (parts then final), Brain filing, Reminders, one-time recording notice, `meetings.json`. |
+| `Meetings/MeetingDetectionMonitor.swift` | ~190 | 5s poll of mic-capturing processes + nearby calendar events with attendees → the offer; auto-stop when the call's app leaves the mic. |
+| `Meetings/MeetingPanelController.swift` | ~270 | The floating card: offer, recording pill (timer, Notes, Stop, notice), Writing notes…, Notes ready. |
+| `WispWindow/Meetings/MeetingsPage.swift` | ~605 | Meetings page: list, notes beside the live transcript while recording, then summary, decisions, action items (Add to Reminders), follow-ups, transcript, copy; settings sheet. |
 | `Email/MailAppSender.swift` | ~120 | Sends a draft from Mail (or opens it unsent) via a parameterised AppleScript handler; -1743 / no account → plain-words errors. |
 | `ChromeTabAgentTools.swift` | ~260 | `ChromeTabCommandRouter` (plain spoken commands, questions left to the model) and the five `chrome_*` agent tools. |
 | `BrowserController.swift` | ~285 | The DOM-first browser contract: `BrowserElement`/`BrowserPageSnapshot`, element ids instead of coordinates, `BrowserControllerError`, and the `BrowserController` protocol. |
@@ -1859,6 +1885,7 @@ running):
 ./Tests/BuddyThread/run.sh               # buddy thread history projection, caps, store round trip
 ./Tests/WindowManagement/run.sh          # window layout command parsing, app matching, frame math
 ./Tests/EmailDraft/run.sh                # email drafts: request parsing, model reply → fields, address checks, Gmail link
+./Tests/Meetings/run.sh                  # meetings: offer rules, audio windows, transcript text, summary parsing, notes document, Brain page (WISP_LIVE_OLLAMA=1: the local model's notes)
 ./Tests/MailInbox/run.sh                 # inbox: threading, sorting rules (bulk wording, notification subjects), corrections, triage parsing, drafts ahead, greetings, Mail script + body output
 ./Tests/ScreenWatcher/run.sh             # screen-watch request parsing, text matching, evaluator
 ./Tests/EditableConfirmation/run.sh      # editable confirmation fields: which, edit application, refusals

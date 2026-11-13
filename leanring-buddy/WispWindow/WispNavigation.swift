@@ -38,6 +38,7 @@ enum WispSection: String, CaseIterable, Identifiable {
     case home
     case chat
     case mail
+    case meetings
     case buddies
     case brain
     case routines
@@ -52,6 +53,7 @@ enum WispSection: String, CaseIterable, Identifiable {
         case .home: return "Today"
         case .chat: return "Chat"
         case .mail: return "Inbox"
+        case .meetings: return "Meetings"
         case .buddies: return "Buddies"
         case .brain: return "Brain"
         case .routines: return "Routines"
@@ -66,6 +68,7 @@ enum WispSection: String, CaseIterable, Identifiable {
         case .home: return "sun.max"
         case .chat: return "bubble.left.and.bubble.right"
         case .mail: return "envelope"
+        case .meetings: return "waveform"
         case .buddies: return "person.2"
         case .brain: return "brain"
         case .routines: return "bolt"
@@ -82,6 +85,8 @@ enum WispSection: String, CaseIterable, Identifiable {
         case .chat: return [.chat]
         // Mail from the Mail app, sorted, with replies written ahead (from Rowboat's email client).
         case .mail: return [.mail]
+        // Notes from calls: transcript, your notes, and a summary (from Rowboat's note taker).
+        case .meetings: return [.meetings]
         // The messenger, the automations buddies own, and the Canvas setup that
         // used to be the Jobs section (the Planner buddy's feeds).
         case .buddies: return [.buddies, .automations, .workflows, .canvas, .study]
@@ -105,7 +110,7 @@ enum WispSection: String, CaseIterable, Identifiable {
 
     /// The bar's contents. Advanced off: Today, Chat, Buddies, Settings.
     static func visibleSections(advancedEnabled: Bool) -> [WispSection] {
-        advancedEnabled ? allCases : [.home, .chat, .mail, .buddies, .settings]
+        advancedEnabled ? allCases : [.home, .chat, .mail, .meetings, .buddies, .settings]
     }
 
     /// The pages shown in the section's strip. Settings gains the folded pages
@@ -124,6 +129,8 @@ enum WispPage: String, CaseIterable, Identifiable {
     case chat
     /// The email inbox (Mail.app), not the Brain's file inbox.
     case mail
+    /// The meeting note taker.
+    case meetings
     case buddies
     case automations
     /// The canvas of chained triggers, buddies and outputs (translated from OpenBot's workflows).
@@ -185,6 +192,7 @@ enum WispPage: String, CaseIterable, Identifiable {
         case .home: return "Today"
         case .chat: return "Chat"
         case .mail: return "Inbox"
+        case .meetings: return "Meetings"
         case .buddies: return "Buddies"
         case .automations: return "Automations"
         case .workflows: return "Workflows"
