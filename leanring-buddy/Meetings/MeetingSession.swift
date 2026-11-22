@@ -184,15 +184,18 @@ final class MeetingSession: ObservableObject {
         summaryTasks[meetingID] = Task { [weak self] in
             guard let self else { return }
             // Finish the transcript before summarizing it; Parakeet may still be loading.
-            var waitedSeconds = 0
-            while !self.pendingWindows.isEmpty || self.isDecoding {
+            // Bounded by a deadline, and it sleeps whenever it could not make progress (a decode
+            // already running elsewhere, or Parakeet not loaded): before, a decode in flight made
+            // this spin without ever yielding, and the notes never got written.
+            let transcriptDeadline = Date().addingTimeInterval(180)
+            while (!self.pendingWindows.isEmpty || self.isDecoding) && Date() < transcriptDeadline {
                 await self.decodePendingWindows()
-                if FluidAudioSpeechModels.shared.parakeetTranscriptionEngine == nil {
-                    try? await Task.sleep(for: .seconds(1))
-                    waitedSeconds += 1
-                    if waitedSeconds > 180 { break }
+                if !self.pendingWindows.isEmpty || self.isDecoding {
+                    try? await Task.sleep(for: .milliseconds(500))
                 }
             }
+            // Whatever could not be decoded in time is dropped; the notes use what was heard.
+            self.pendingWindows.removeAll()
             await self.summarize(meetingID: meetingID)
         }
     }
@@ -318,9 +321,7 @@ final class MeetingSession: ObservableObject {
                         maxOutputTokens: 500,
                         temperature: 0
                     )
-                    let turn = try await ModelAccessGate.shared.withAccess(priority: .background) {
-                        try await modelProvider.completeTurn(request)
-                    }
+                    let turn = try await completeTurnWithTimeLimit(modelProvider, request)
                     partNotes.append("Part \(index + 1):\n" + turn.text.trimmingCharacters(in: .whitespacesAndNewlines))
                 }
                 material = partNotes.joined(separator: "\n\n")
@@ -334,9 +335,7 @@ final class MeetingSession: ObservableObject {
                 maxOutputTokens: 900,
                 temperature: 0
             )
-            let turn = try await ModelAccessGate.shared.withAccess(priority: .background) {
-                try await modelProvider.completeTurn(request)
-            }
+            let turn = try await completeTurnWithTimeLimit(modelProvider, request)
             guard let summary = MeetingSummaryPrompt.parse(modelReply: turn.text) else {
                 meetingsLog.error("meeting summary unreadable: \(turn.text.prefix(300), privacy: .private)")
                 update(meetingID) { $0.status = .failed; $0.failureReason = "The model's notes couldn't be read. Try again." }
@@ -349,6 +348,31 @@ final class MeetingSession: ObservableObject {
             fileInBrain(meetingID: meetingID)
         } catch {
             update(meetingID) { $0.status = .failed; $0.failureReason = "Couldn't write the notes: \(error.localizedDescription)" }
+        }
+    }
+
+    private struct SummaryTimedOut: LocalizedError {
+        var errorDescription: String? { "The model took too long to answer. Is it running?" }
+    }
+
+    /// One background model call that gives up after `timeLimitSeconds`, so a stalled or
+    /// unreachable model ends in a failed meeting with Try again instead of "Writing notes…" forever.
+    private func completeTurnWithTimeLimit(
+        _ modelProvider: any ModelProvider,
+        _ request: ModelRequest,
+        timeLimitSeconds: Double = 240
+    ) async throws -> BuddyChatTurn {
+        try await ModelAccessGate.shared.withAccess(priority: .background) {
+            try await withThrowingTaskGroup(of: BuddyChatTurn.self) { group in
+                group.addTask { try await modelProvider.completeTurn(request) }
+                group.addTask {
+                    try await Task.sleep(for: .seconds(timeLimitSeconds))
+                    throw SummaryTimedOut()
+                }
+                guard let firstResult = try await group.next() else { throw SummaryTimedOut() }
+                group.cancelAll()
+                return firstResult
+            }
         }
     }
 
