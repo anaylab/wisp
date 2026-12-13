@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wisp for Mac: the AI in your notch that does the busywork</title>
-<meta name="description" content="Hold ⌃⌥ and say it. Wisp for Mac drafts the email, runs the browser errand and keeps a team of buddies working on a schedule. Private, on-device, free and open source.">
-<meta name="theme-color" content="#F5F5F7">
+<title>Wisp for Mac: a quiet assistant that lives in your notch</title>
+<meta name="description" content="Hold ⌃⌥ and say it. Wisp drafts the email, runs the errand and keeps a small team working while you are away. Private, on-device, free and open source.">
+<meta name="theme-color" content="#FAFAFA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E0E10" media="(prefers-color-scheme: dark)">
 <meta name="author" content="Anay Parwal">
 <meta name="application-name" content="Wisp">
 <meta name="robots" content="index, follow, max-image-preview:large">
@@ -15,8 +16,8 @@
 
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://anaylab.github.io/wisp/">
-<meta property="og:title" content="Wisp for Mac: the AI in your notch that does the busywork">
-<meta property="og:description" content="Hold ⌃⌥ and say it. Wisp for Mac drafts the email, runs the browser errand and keeps a team of buddies working on a schedule. Private, on-device, free and open source.">
+<meta property="og:title" content="Wisp for Mac: a quiet assistant that lives in your notch">
+<meta property="og:description" content="Hold ⌃⌥ and say it. Wisp drafts the email, runs the errand and keeps a small team working while you are away. Private, on-device, free and open source.">
 <meta property="og:image" content="https://anaylab.github.io/wisp/assets/brand/social-preview.jpg">
 <meta property="og:site_name" content="Wisp for Mac">
 <meta property="og:locale" content="en_US">
@@ -24,25 +25,25 @@
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="Wisp for Mac: the busywork, handled. An AI that lives in your Mac's notch.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Wisp for Mac: the AI in your notch that does the busywork">
-<meta name="twitter:description" content="Hold ⌃⌥ and say it. Wisp for Mac drafts the email, runs the browser errand and keeps a team of buddies working on a schedule. Private, on-device, free and open source.">
+<meta name="twitter:title" content="Wisp for Mac: a quiet assistant that lives in your notch">
+<meta name="twitter:description" content="Hold ⌃⌥ and say it. Wisp drafts the email, runs the errand and keeps a small team working while you are away. Private, on-device, free and open source.">
 <meta name="twitter:image" content="https://anaylab.github.io/wisp/assets/brand/social-preview.jpg">
 <meta name="twitter:image:alt" content="Wisp for Mac: the busywork, handled.">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
-<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@500;600;700&display=swap"></noscript>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap">
 <link rel="preload" as="image" href="assets/video/today-first.jpg?c=2" fetchpriority="high">
-<link rel="stylesheet" href="styles.css?v=23">
+<link rel="stylesheet" href="replica.css?v=1">
+<link rel="stylesheet" href="kite.css?v=7">
 <script>
 (function () {
-  // Decide the flat (phone / touch / reduced-motion) layout before the first paint, so the page
-  // never renders the pinned desktop layout and then jumps. Same rule as script.js.
   var root = document.documentElement;
   root.classList.add("js");
-  var query = window.matchMedia;
-  if (query("(prefers-reduced-motion: reduce)").matches || query("(max-width: 900px), (pointer: coarse)").matches) root.classList.add("flat");
+  var saved = null;
+  try { saved = localStorage.getItem("wisp-theme"); } catch (error) {}
+  var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = saved || (prefersDark ? "dark" : "light");
 })();
 </script>
 <script type="application/ld+json">
@@ -111,178 +112,153 @@
 </script>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="glass-bend" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.012" numOctaves="2" seed="7" result="noise"/><feDisplacementMap in="SourceGraphic" in2="noise" scale="22" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
 <a class="skip-link" href="#main">Skip to content</a>
 
 <header class="nav" id="top">
-  <div class="wrap nav-inner">
-    <a class="brand" href="#top" aria-label="Wisp home">
-      <img src="assets/brand/mark-gradient.svg" alt="" width="26" height="26">
-      <span>wisp</span>
-    </a>
+  <div class="nav-inner">
+    <a class="brand" href="#top" aria-label="Wisp home"><img src="assets/brand/mark-gradient.svg" alt="" width="24" height="24"><span>wisp</span></a>
     <nav class="nav-links" aria-label="Primary">
       <a href="#how">How it works</a>
-      <a href="#day">A day</a>
+      <a href="#buddies">Buddies</a>
       <a href="#features">Features</a>
       <a href="#privacy">Privacy</a>
       <a href="#faq">FAQ</a>
     </nav>
     <div class="nav-cta">
-      <a class="link-gh" href="https://github.com/anaylab/wisp" aria-label="Wisp on GitHub">
-        <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-      </a>
-      <a class="btn btn-sm" href="#get">Get Wisp</a>
+      <button class="btn btn-icon" type="button" data-theme-toggle aria-label="Switch to dark mode"><svg class="i-moon" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1Z"/></svg><svg class="i-sun" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.2M8 13.3v1.2M1.5 8h1.2M13.3 8h1.2M3.4 3.4l.85.85M11.75 11.75l.85.85M3.4 12.6l.85-.85M11.75 4.25l.85-.85"/></g></svg></button>
+      <a class="btn btn-icon" href="https://github.com/anaylab/wisp" aria-label="Wisp on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
+      <a class="btn btn-dark" href="#get">Get Wisp</a>
     </div>
   </div>
 </header>
 
 <main id="main">
 
-<!-- HERO: the headline lifts away while the app rises and settles flat, playing the morning as you scroll -->
-<section class="scene hero" data-scene="hero" aria-label="Wisp">
-  <div class="sticky">
-    <div class="hero-copy" data-hero-copy>
-      <p class="eyebrow">Wisp for Mac · Free · Open source</p>
-      <h1>The busywork,<br><span class="ink-grad">handled.</span></h1>
-      <p class="lead">Wisp lives in your Mac's notch. Hold <kbd>⌃</kbd><kbd>⌥</kbd> and say it: it drafts the email, runs the browser errand and keeps a team of buddies working on a schedule. Private by default.</p>
-      <div class="cta-row">
-        <a class="btn btn-lg" href="#get">Get Wisp</a>
-        <a class="btn btn-quiet btn-lg" href="#day">See a day with it <span aria-hidden="true">↓</span></a>
-      </div>
-    </div>
-    <div class="hero-orbs" aria-hidden="true"><i></i><i></i><i></i></div>
-    <div class="device-wrap" data-hero-device>
-      <div class="float-chips" aria-hidden="true">
-        <span class="glass-chip" style="--x:-7%;--y:12%;--depth:120px"><i class="chip-dot" style="--c1:#5E5CE6;--c2:#A35BF0"></i>Runs on your Mac</span>
-        <span class="glass-chip" style="--x:88%;--y:38%;--depth:200px"><i class="chip-dot" style="--c1:#F2668B;--c2:#F5A33A"></i>Asks before anything leaves</span>
-        <span class="glass-chip" style="--x:-4%;--y:70%;--depth:260px"><i class="chip-dot" style="--c1:#34C77B;--c2:#3D7CF6"></i>On-device speech</span>
-      </div>
-      <figure class="device">
-        <img class="poster" src="assets/video/today-first.jpg?c=2" alt="" width="1280" height="789" fetchpriority="high" decoding="async">
-        <div class="wapp" data-app role="img" aria-label="Wisp's Today page: you ask it to plan your afternoon, it adds a study block to your checklist and calendar, and the Writer buddy drafts your conclusion"></div>
-      </figure>
-    </div>
+<section class="hero" aria-label="Wisp">
+  <h1 aria-label="The busywork on your Mac, quietly handled.">The busywork on your Mac,<br><span class="typed"><span data-typed data-words="quietly handled,drafted for you,tidied away,done by Wisp">quietly handled</span><span class="caret" aria-hidden="true"><span class="caret-tag"><img src="assets/brand/mark-white.svg" alt="">Wisp</span></span></span>.</h1>
+  <p class="lead">Wisp lives in your Mac's notch. Hold <kbd>⌃</kbd><kbd>⌥</kbd> and say it: it drafts the email, runs the errand and keeps a team of buddies working. Private by default.</p>
+  <div class="hero-cta">
+    <a class="btn btn-lg" href="https://github.com/anaylab/wisp/releases/latest/download/Wisp.dmg"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M11.2 8.5c0-1.6 1.3-2.3 1.3-2.4-.7-1-1.8-1.2-2.2-1.2-.9-.1-1.8.6-2.3.6s-1.2-.5-2-.5C5 5 4 5.6 3.4 6.6c-1.2 2-.3 5 .8 6.7.6.8 1.2 1.7 2 1.7s1.1-.5 2-.5 1.2.5 2 .5 1.4-.8 1.9-1.6c.6-.9.8-1.8.9-1.8 0 0-1.8-.7-1.8-2.6ZM9.7 3.8c.4-.5.7-1.2.6-1.9-.6 0-1.4.4-1.8.9-.4.4-.7 1.1-.6 1.8.7.1 1.4-.3 1.8-.8Z"/></svg>Download for Mac</a>
+    <a class="btn btn-dark btn-lg" href="#get">Install in one line</a>
   </div>
+  <a class="measured" href="#features">Measured: window layouts, timers and tabs in 0.1 s, with no model call at all →</a>
 </section>
 
-<!-- STATEMENT: words light up as you read -->
-<section class="scene statement" data-scene="words" aria-label="What Wisp is">
-  <div class="sticky">
-    <p class="wrap reveal-words" data-words>Hold two keys and say what you need. Wisp reads your screen, drafts the email, runs the errand, tidies your desk and keeps a team of buddies working while you're away. All of it on your Mac, and it asks before anything leaves.</p>
+<div class="hero-shot rise">
+  <div class="panel dusk">
+    <span class="tag-cursor" aria-hidden="true" style="left:3%;top:30%;--c:#E5487A;--d:-2s"><svg viewBox="0 0 16 16"><path d="M1 1l5 14 2-6 6-2z" fill="#E5487A" stroke="#fff" stroke-width="1"/></svg><span>Writer</span></span>
+    <span class="tag-cursor" aria-hidden="true" style="right:2%;top:58%;--c:#3D7CF6"><svg viewBox="0 0 16 16"><path d="M1 1l5 14 2-6 6-2z" fill="#3D7CF6" stroke="#fff" stroke-width="1"/></svg><span>Briefer</span></span>
+    <figure class="shot" style="margin:0">
+      <img src="assets/video/today-first.jpg?c=2" alt="" width="1280" height="789" fetchpriority="high" decoding="async">
+      <div class="wapp" data-app role="img" aria-label="Wisp's Today page: you ask it to plan your afternoon, it adds a study block to your checklist and calendar, and the Writer buddy drafts your conclusion"></div>
+    </figure>
   </div>
-</section>
-
-<!-- A DAY: cinematic black scenes, each clip scrubbed by scroll -->
-<div id="day" class="cinema">
-  <section class="scene film" data-scene="film" aria-label="The Briefer hands its brief to the Writer">
-    <div class="sticky">
-      <div class="film-head">
-        <span class="clock" data-clock>9:00 AM</span>
-        <div class="film-bar"><span data-bar></span></div>
-      </div>
-      <figure class="device dark">
-        <img class="poster" src="assets/video/handoff-first.jpg" alt="The Briefer's morning brief, then the Writer's plan for the lab report" width="1280" height="789">
-        <div class="live live-window" data-live="handoff" data-width="1400" data-scrub data-seconds="14" role="img" aria-label="The Briefer runs, writes a three-line brief, hands it to the Writer, and the Writer turns it into a four-step plan for the lab report"></div>
-      </figure>
-      <ol class="captions" data-captions>
-        <li data-at="0" data-clock-text="9:00 AM"><h2>The Briefer reads your calendar.</h2><p>A buddy on a schedule writes three lines on what matters today. No prompt, no tab to open.</p></li>
-        <li data-at="0.38" data-clock-text="9:01 AM"><h2>Then it hands the brief on.</h2><p>Its answer goes to the Writer, who starts on its own.</p></li>
-        <li data-at="0.68" data-clock-text="9:01 AM"><h2>And you get a plan.</h2><p>The lab report, split into four steps that fit around your day.</p></li>
-      </ol>
-    </div>
-  </section>
-
-  <section class="scene film" data-scene="film" aria-label="Saying an automation">
-    <div class="sticky">
-      <div class="film-head">
-        <span class="clock" data-clock>9:05 AM</span>
-        <div class="film-bar"><span data-bar></span></div>
-      </div>
-      <figure class="device dark">
-        <img class="poster" src="assets/video/automate-first.jpg" alt="Typing an automation and the draft card it becomes" width="1280" height="789">
-        <div class="live live-window" data-live="automate" data-width="1400" data-scrub data-seconds="14" role="img" aria-label="Typing every weekday at 8, tell me what's due becomes an automation card with when, from, to and who, a note that Canvas data would leave the Mac, and Save"></div>
-      </figure>
-      <ol class="captions" data-captions>
-        <li data-at="0" data-clock-text="9:05 AM"><h2>Say it once.</h2><p>“Every weekday at 8, tell me what's due.”</p></li>
-        <li data-at="0.45" data-clock-text="9:05 AM"><h2>It becomes a card you can check.</h2><p>When it runs, what it reads, where the answer goes and which buddy owns it.</p></li>
-        <li data-at="0.75" data-clock-text="9:05 AM"><h2>And it says what leaves your Mac.</h2><p>Nothing private goes to a cloud model until you allow it.</p></li>
-      </ol>
-    </div>
-  </section>
 </div>
 
-<!-- REEL: the everyday jobs slide past sideways as you scroll down -->
-<section class="scene reel" data-scene="reel" aria-label="Everyday jobs">
-  <div class="sticky">
-    <div class="wrap reel-head">
-      <p class="eyebrow">The rest of the day</p>
-      <h2>And the everyday jobs.</h2>
+<div class="frame">
+
+  <section class="models" aria-label="Models">
+    <p class="statement rise">Bring your own model. <span>A local one by default, or Claude, GPT, Gemini and more with your own key or subscription.</span></p>
+    <div class="tiles rise">
+      <span class="tile-app" role="img" aria-label="Ollama · the default"><img class="mono" src="assets/models/ollama.svg" alt="" width="28" height="28"><small aria-hidden="true">Ollama · the default</small></span>
+      <span class="tile-app" role="img" aria-label="Apple on-device"><img class="mono" src="assets/models/apple.svg" alt="" width="28" height="28"><small aria-hidden="true">Apple on-device</small></span>
+      <span class="tile-app" role="img" aria-label="Claude"><img src="assets/models/claude.svg" alt="" width="28" height="28"><small aria-hidden="true">Claude</small></span>
+      <span class="tile-app dark" role="img" aria-label="GPT"><img class="mono" src="assets/models/openai.svg" alt="" width="28" height="28"><small aria-hidden="true">GPT</small></span>
+      <span class="tile-app" role="img" aria-label="Gemini"><img src="assets/models/gemini.svg" alt="" width="28" height="28"><small aria-hidden="true">Gemini</small></span>
+      <span class="tile-app dark" role="img" aria-label="Grok"><img class="mono" src="assets/models/grok.svg" alt="" width="28" height="28"><small aria-hidden="true">Grok</small></span>
+      <span class="tile-app" role="img" aria-label="OpenRouter"><img class="mono" src="assets/models/openrouter.svg" alt="" width="28" height="28"><small aria-hidden="true">OpenRouter</small></span>
     </div>
-    <div class="reel-track" data-track>
-      <figure class="reel-card"><div class="reel-media"><img loading="lazy" src="assets/video/reel-email.jpg?c=2" alt="An editable email draft with Send and Discard" width="1280" height="720"><div class="live" data-live="email" data-width="1280" data-seconds="9" role="img" aria-label="Wisp hears the request, opens an email draft, writes it, and it is sent only when Send is pressed"></div></div><figcaption><b>10:15 · Email, drafted.</b> Addressed from Contacts. Nothing sends until you press Send.</figcaption></figure>
-      <figure class="reel-card"><div class="reel-media"><img loading="lazy" src="assets/video/reel-browser.jpg" alt="Chrome on the Enigma machine article with a summary in the notch" width="1280" height="720"><div class="live" data-live="browser" data-width="1280" data-seconds="9" role="img" aria-label="Wisp opens its own Chrome tab, goes to the Enigma machine article, reads it and sums it up in the notch"></div></div><figcaption><b>12:40 · An errand in your browser.</b> In its own tab, never yours, and it says where it landed.</figcaption></figure>
-      <figure class="reel-card"><div class="reel-media"><img loading="lazy" src="assets/video/reel-windows.jpg?c=2" alt="Dictionary tiled left and TextEdit right" width="1280" height="720"><div class="live" data-live="windows" data-width="1280" data-seconds="7" role="img" aria-label="Two messy windows snap to the left and right halves of the screen"></div></div><figcaption><b>2:00 · Desk, tidied.</b> “Put Dictionary on the left and TextEdit on the right.”</figcaption></figure>
-      <figure class="reel-card"><div class="reel-media"><img loading="lazy" src="assets/video/reel-guide.jpg" alt="A numbered checklist in the notch and a box on the Bold button" width="1280" height="720"><div class="live" data-live="guide" data-width="1280" data-seconds="9" role="img" aria-label="A two-step checklist in the notch and a box on the Bold button, ticked off as each step is clicked"></div></div><figcaption><b>4:30 · Walked through it.</b> Steps on your real screen, ticked off as you click.</figcaption></figure>
-      <figure class="reel-card"><div class="reel-media"><img loading="lazy" src="assets/video/reel-math.jpg?c=2" alt="Handwritten working beside 3x + 7 = 22, ending in x = 5" width="1280" height="720"><div class="live" data-live="math" data-width="1280" data-seconds="9" role="img" aria-label="Handwritten working appears beside 3x + 7 = 22, line by line, and x = 5 is circled"></div></div><figcaption><b>8:00 · Homework, worked.</b> The working, written beside the problem line by line.</figcaption></figure>
-      <figure class="reel-card"><div class="reel-media"><img loading="lazy" src="assets/video/reel-approval.jpg?c=2" alt="An approval card to run a Shortcut with Cancel and Allow" width="1280" height="720"><div class="live" data-live="approval" data-width="1280" data-seconds="8" role="img" aria-label="An approval card to run a Shortcut, with Cancel and Allow; Allow is pressed and the answer appears"></div></div><figcaption><b>Always · You approve what matters.</b> Sending, deleting and paying always show a card first.</figcaption></figure>
+  </section>
+
+  <section class="stats" aria-label="Wisp in numbers">
+    <div class="stat rise"><b data-count="34">34</b><span>things it does today</span></div>
+    <div class="stat rise"><b>0.1<small>s</small></b><span>for window layouts, timers and tabs</span></div>
+    <div class="stat rise"><b>0</b><span>accounts, keys or analytics</span></div>
+    <div class="stat rise"><b data-count="25">25</b><span>languages, heard on-device</span></div>
+  </section>
+
+  <!-- HOW IT WORKS -->
+  <section id="how">
+    <div class="chapter-head rise">
+      <p class="kicker"><i></i>How it works</p>
+      <h2>Ask. Review. Done.</h2>
+      <p class="statement">Three quiet steps. <span>You say it, Wisp does the legwork, and nothing that sends, deletes or pays happens without your OK.</span></p>
     </div>
-  </div>
-</section>
+    <div class="panel mist rise" style="margin:0">
+      <span class="tag-cursor" aria-hidden="true" style="right:4%;top:8%;--c:#5E5CE6;--d:-3s"><svg viewBox="0 0 16 16"><path d="M1 1l5 14 2-6 6-2z" fill="#5E5CE6" stroke="#fff" stroke-width="1"/></svg><span>You</span></span>
+      <figure class="shot wide" style="margin:0"><img loading="lazy" src="assets/video/reel-email.jpg?c=2" alt="An editable email draft with Send and Discard" width="1280" height="720"><div class="live" data-live="email" data-width="1280" data-seconds="9" role="img" aria-label="Wisp hears the request, opens an email draft, writes it, and it is sent only when Send is pressed"></div></figure>
+    </div>
+    <div class="grid2">
+      <div class="feat rise"><span class="glyph"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 8a5 5 0 0 0 10 0M8 13v2"/></svg></span><h3>Hold two keys and ask</h3><p>Hold <kbd>⌃</kbd><kbd>⌥</kbd> and speak, or tap them to type. Wisp hears you on-device and reads your screen.</p></div>
+      <div class="feat rise"><span class="glyph" style="--g:#FDEBF2;--gi:#D2457A"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12.5 11 3.5l1.5 1.5-9 9H2z"/><path d="M9.5 5 11 6.5"/></svg></span><h3>It does the legwork</h3><p>Drafts the email, works through a page in its own tab, tidies your windows or points at the button you were hunting for.</p></div>
+      <div class="feat rise"><span class="glyph" style="--g:#E5F4EC;--gi:#2C8A62"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5 6.5 12 13 4.5"/></svg></span><h3>You approve what matters</h3><p>Anything that sends, deletes, pays, posts or runs a command shows a card first. You can edit the wording before you allow it.</p></div>
+      <div class="feat rise"><span class="glyph" style="--g:#FDF1E2;--gi:#B8741F"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="5" height="5" rx="1.5"/><rect x="9.5" y="1.5" width="5" height="5" rx="1.5"/><rect x="1.5" y="9.5" width="5" height="5" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1.5"/></svg></span><h3>In the apps you already use</h3><p>Mail, Messages, Calendar, Reminders, Chrome, Shortcuts, Obsidian, Canvas, and 500+ more through MCP.</p></div>
+    </div>
+  </section>
 
-<!-- HOW IT WORKS -->
-<section class="how" id="how">
-  <div class="wrap section-head reveal">
-    <p class="eyebrow">How it works</p>
-    <h2>Say it. Check it.<br>Done.</h2>
-    <p class="section-sub">Three steps, and you stay in charge of every one.</p>
-  </div>
-  <ol class="wrap how-steps">
-    <li class="how-step reveal"><span class="how-n">1</span><h3>Hold two keys and ask</h3><p>Hold <kbd>⌃</kbd><kbd>⌥</kbd> and speak, or type from the notch. Wisp hears you on-device and reads your screen.</p></li>
-    <li class="how-step reveal"><span class="how-n">2</span><h3>It does the legwork</h3><p>It drafts the email, works through the page in its own tab, tidies your windows or points at the button you were hunting for.</p></li>
-    <li class="how-step reveal"><span class="how-n">3</span><h3>You approve what matters</h3><p>Anything that sends, deletes, pays, posts or runs a command shows a card first. Nothing leaves until you say so.</p></li>
-  </ol>
-  <div class="wrap worksw reveal" aria-label="Works with">
-    <p class="worksw-label">Works with the apps you already use</p>
-    <ul class="worksw-row">
-      <li>Mail</li><li>Messages</li><li>Calendar</li><li>Reminders</li><li>Chrome</li><li>Shortcuts</li><li>Obsidian</li><li>Canvas</li><li>Gmail</li><li>GitHub</li><li>Notion</li><li>Ollama</li>
-    </ul>
-  </div>
-</section>
+  <!-- BUDDIES -->
+  <section id="buddies">
+    <div class="chapter-head rise">
+      <p class="kicker" style="--k:#4FB897"><i style="--k:#4FB897"></i>Buddies</p>
+      <h2>A small team, at work<br>while you're away.</h2>
+      <p class="statement">Each buddy owns one job. <span>Its own chat, memory, model and tools. They run on a schedule, hand results to each other, and only interrupt you when something needs your OK.</span></p>
+    </div>
+    <div class="panel mint rise" style="margin:0">
+      <span class="tag-cursor" aria-hidden="true" style="left:3%;top:10%;--c:#2C8A62;--d:-1s"><svg viewBox="0 0 16 16"><path d="M1 1l5 14 2-6 6-2z" fill="#2C8A62" stroke="#fff" stroke-width="1"/></svg><span>Briefer · 9:00 AM</span></span>
+      <figure class="shot" style="margin:0"><img loading="lazy" src="assets/video/handoff-first.jpg" alt="The Briefer's morning brief, then the Writer's plan for the lab report" width="1280" height="789"><div class="live live-window" data-live="handoff" data-width="1400" data-seconds="14" role="img" aria-label="The Briefer runs, writes a three-line brief, hands it to the Writer, and the Writer turns it into a four-step plan for the lab report"></div></figure>
+    </div>
+    <div class="figure-cap rise">
+      <h3>One answer starts the next</h3>
+      <p>The Briefer reads your calendar at nine and writes three lines on what matters. Its answer goes to the Writer, who turns it into a plan that fits around your day.</p>
+    </div>
+    <div class="grid2">
+      <div class="feat rise"><span class="glyph" style="--g:#E5F4EC;--gi:#2C8A62"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="4" cy="8" r="2"/><circle cx="12" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><path d="M6 7.2 10 4.8M6 8.8l4 2.4"/></svg></span><h3>Ask the team</h3><p>Ask up to four teammates at once, split work into side threads, or draft a new teammate with your OK.</p></div>
+      <div class="feat rise"><span class="glyph"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 4h12M2 8h8M2 12h10"/></svg></span><h3>Threads side by side</h3><p>Every chat runs on its own. A message sent mid-job can steer the work in progress.</p></div>
+      <div class="feat rise"><span class="glyph" style="--g:#FDF1E2;--gi:#B8741F"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h9l-2.5-2.5M14 10H5l2.5 2.5"/></svg></span><h3>Backup models</h3><p>If a model hits a limit or goes down, the next one takes over, and the run says so.</p></div>
+      <div class="feat rise"><span class="glyph" style="--g:#FDEBF2;--gi:#D2457A"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M4 2h6l3 3v9H4z"/><path d="M6.5 8h4M6.5 11h3"/></svg></span><h3>Tidies its own notes</h3><p>Every 20 messages a buddy reviews what it remembered and fixes it. Notes you wrote are never touched.</p></div>
+    </div>
+  </section>
 
-<!-- NUMBERS -->
-<section class="numbers" aria-label="Wisp in numbers">
-  <div class="wrap numbers-grid">
-    <div class="stat reveal"><span class="stat-n" data-count="34">34</span><span class="stat-l">things it does today</span></div>
-    <div class="stat reveal"><span class="stat-n">0.1<small>s</small></span><span class="stat-l">for window layouts, timers and tabs</span></div>
-    <div class="stat reveal"><span class="stat-n" data-count="0">0</span><span class="stat-l">accounts, keys or analytics</span></div>
-    <div class="stat reveal"><span class="stat-n" data-count="25">25</span><span class="stat-l">languages, heard on-device</span></div>
-  </div>
-</section>
+  <!-- A DAY -->
+  <section id="day">
+    <div class="chapter-head rise">
+      <p class="kicker" style="--k:#F2A65A"><i style="--k:#F2A65A"></i>A day with Wisp</p>
+      <h2>Small errands, done well.</h2>
+      <p class="statement">Between nine and five. <span>Each of these is one sentence, said out loud.</span></p>
+    </div>
+    <div class="cards">
+      <article class="card rise"><div class="panel dawn"><figure class="shot wide" style="margin:0"><img loading="lazy" src="assets/video/reel-browser.jpg" alt="Chrome on the Enigma machine article with a summary in the notch" width="1280" height="720"><div class="live" data-live="browser" data-width="1280" data-seconds="9" role="img" aria-label="Wisp opens its own Chrome tab, goes to the Enigma machine article, reads it and sums it up in the notch"></div></figure></div><div class="card-text"><h3><span class="time">12:40</span>An errand in your browser</h3><p>In its own tab, never yours, and it says where it landed.</p></div></article>
+      <article class="card rise"><div class="panel mist"><figure class="shot wide" style="margin:0"><img loading="lazy" src="assets/video/reel-windows.jpg?c=2" alt="Dictionary tiled left and TextEdit right" width="1280" height="720"><div class="live" data-live="windows" data-width="1280" data-seconds="7" role="img" aria-label="Two messy windows snap to the left and right halves of the screen"></div></figure></div><div class="card-text"><h3><span class="time">2:00</span>Desk, tidied</h3><p>“Put Dictionary on the left and TextEdit on the right.”</p></div></article>
+      <article class="card rise"><div class="panel mint"><figure class="shot wide" style="margin:0"><img loading="lazy" src="assets/video/reel-guide.jpg" alt="A numbered checklist in the notch and a box on the Bold button" width="1280" height="720"><div class="live" data-live="guide" data-width="1280" data-seconds="9" role="img" aria-label="A two-step checklist in the notch and a box on the Bold button, ticked off as each step is clicked"></div></figure></div><div class="card-text"><h3><span class="time">4:30</span>Walked through it</h3><p>Steps on your real screen, ticked off as you click.</p></div></article>
+      <article class="card rise"><div class="panel dusk"><figure class="shot wide" style="margin:0"><img loading="lazy" src="assets/video/reel-math.jpg?c=2" alt="Handwritten working beside 3x + 7 = 22, ending in x = 5" width="1280" height="720"><div class="live" data-live="math" data-width="1280" data-seconds="9" role="img" aria-label="Handwritten working appears beside 3x + 7 = 22, line by line, and x = 5 is circled"></div></figure></div><div class="card-text"><h3><span class="time">8:00</span>Homework, worked</h3><p>The working, written beside the problem line by line.</p></div></article>
+    </div>
+  </section>
 
-<!-- BUDDIES -->
-<section class="buddies" id="buddies">
-  <div class="wrap section-head reveal">
-    <p class="eyebrow">While you're away</p>
-    <h2>A team that works<br>without you.</h2>
-    <p class="section-sub">Each buddy owns one job, with its own chat, memory, model and tools. They run on a schedule, hand their results to each other, and only interrupt you when something needs your OK.</p>
-  </div>
-  <div class="wrap bento reveal">
-    <article class="tile tile-wide"><h3>Hand off the answer</h3><p>When one buddy finishes its job, the buddies you picked get the answer and start on their own. A buddy with several inputs waits for all of them.</p></article>
-    <article class="tile"><h3>Ask the team</h3><p>Ask up to four teammates at once, split work into side threads, or draft a new teammate with your OK.</p></article>
-    <article class="tile"><h3>Threads side by side</h3><p>Every chat runs on its own. A message sent mid-job can steer the work in progress.</p></article>
-    <article class="tile"><h3>Backup models</h3><p>If a model hits a limit or goes down, the next one takes over.</p></article>
-    <article class="tile"><h3>A session of its own</h3><p>Run a buddy on your Claude subscription with a kept session per conversation.</p></article>
-    <article class="tile tile-wide"><h3>Tidies its own notes</h3><p>Every 20 messages a buddy reviews what it remembered and fixes it. Notes you wrote are never touched.</p></article>
-  </div>
-</section>
+  <!-- AUTOMATIONS + APPROVAL -->
+  <section>
+    <div class="chapter-head rise">
+      <p class="kicker" style="--k:#5AA6E8"><i style="--k:#5AA6E8"></i>Automations</p>
+      <h2>Say it once.<br>It runs from then on.</h2>
+      <p class="statement">“Every weekday at 8, tell me what's due.” <span>It becomes a card you can check: when it runs, what it reads, where the answer goes, and what would leave your Mac.</span></p>
+    </div>
+    <div class="panel mist rise" style="margin:0">
+      <figure class="shot" style="margin:0"><img loading="lazy" src="assets/video/automate-first.jpg" alt="Typing an automation and the draft card it becomes" width="1280" height="789"><div class="live live-window" data-live="automate" data-width="1400" data-seconds="14" role="img" aria-label="Typing every weekday at 8, tell me what's due becomes an automation card with when, from, to and who, a note that Canvas data would leave the Mac, and Save"></div></figure>
+    </div>
+    <div class="cards">
+      <article class="card rise"><div class="panel night"><figure class="shot wide" style="margin:0"><img loading="lazy" src="assets/video/reel-approval.jpg?c=2" alt="An approval card to run a Shortcut with Cancel and Allow" width="1280" height="720"><div class="live" data-live="approval" data-width="1280" data-seconds="8" role="img" aria-label="An approval card to run a Shortcut, with Cancel and Allow; Allow is pressed and the answer appears"></div></figure></div><div class="card-text"><h3>You approve what matters</h3><p>Sending, deleting and paying always show a card first, even with auto-approve on.</p></div></article>
+      <article class="card rise" style="display:flex;flex-direction:column;justify-content:center"><div class="card-text" style="padding:40px 32px">
+        <h3>Runs only when the Mac is ready</h3><p style="margin-bottom:22px">Scheduled work waits for the Mac to wake and the network to come back. Three failures in a row pause it and tell you why.</p>
+        <h3>Unattended runs get safe tools</h3><p>A scheduled run only gets tools that never ask. Anything outward-facing isn't there at all.</p>
+      </div></article>
+    </div>
+  </section>
 
-<!-- EVERYTHING -->
-<section class="everything" id="features">
-  <div class="wrap section-head reveal">
-    <p class="eyebrow">Everything it does</p>
-    <h2>Not a chatbot in a window.<br>It finishes the job.</h2>
-  </div>
-  <div class="wrap">
+  <!-- EVERYTHING -->
+  <section id="features">
+    <div class="chapter-head rise">
+      <p class="kicker" style="--k:#F08DB3"><i style="--k:#F08DB3"></i>Everything</p>
+      <h2>Thirty-four ways to give<br>your time back.</h2>
+    </div>
     <div class="filters" role="group" aria-label="Filter features">
       <button type="button" aria-pressed="true" data-filter="all">All</button>
       <button type="button" aria-pressed="false" data-filter="do">Do</button>
@@ -292,161 +268,143 @@
       <button type="button" aria-pressed="false" data-filter="remember">Remember</button>
       <button type="button" aria-pressed="false" data-filter="connect">Connect</button>
     </div>
-    <div class="cat-grid" id="cat-grid">
-    <article class="cat-card" data-cat="do"><span class="cat-tag">Do</span><h3>Draft emails</h3><p>An editable draft, addressed from Contacts. Nothing sends until you press Send.</p></article>
-    <article class="cat-card" data-cat="do"><span class="cat-tag">Do</span><h3>Text people</h3><p>“Text mom I'm running late” finds the right person and shows the message first.</p></article>
-    <article class="cat-card" data-cat="do"><span class="cat-tag">Do</span><h3>Browser errands</h3><p>Works through pages in its own tab and asks before anything irreversible.</p></article>
-    <article class="cat-card" data-cat="do"><span class="cat-tag">Do</span><h3>Tidy Chrome tabs</h3><p>Groups tabs by site or topic and closes duplicates.</p></article>
-    <article class="cat-card" data-cat="do"><span class="cat-tag">Do</span><h3>Arrange windows</h3><p>Halves, quarters, thirds, maximize, next display. No model call.</p></article>
-    <article class="cat-card" data-cat="do"><span class="cat-tag">Do</span><h3>Timers and music</h3><p>“Set a timer for 25 minutes.” “Pause the music.” Instantly.</p></article>
-    <article class="cat-card" data-cat="do"><span class="cat-tag">Do</span><h3>Apple Shortcuts</h3><p>Runs your Shortcuts by name, always with your OK.</p></article>
-    <article class="cat-card" data-cat="do"><span class="cat-tag">Do</span><h3>Native apps</h3><p>Clicks and types in Mac apps through cua-driver, with each action shown first.</p></article>
-    <article class="cat-card" data-cat="see"><span class="cat-tag">See &amp; show</span><h3>Point at anything</h3><p>A labelled marker on the control you asked about, in about a tenth of a second.</p></article>
-    <article class="cat-card" data-cat="see"><span class="cat-tag">See &amp; show</span><h3>Guided walkthroughs</h3><p>Steps on your live screen, ticked off as you click, or done for you.</p></article>
-    <article class="cat-card" data-cat="see"><span class="cat-tag">See &amp; show</span><h3>Working on the page</h3><p>Handwritten steps beside a problem, one line at a time. Save it as a PNG.</p></article>
-    <article class="cat-card" data-cat="see"><span class="cat-tag">See &amp; show</span><h3>Note cards</h3><p>Explanations on movable cards you can ask follow-ups on.</p></article>
-    <article class="cat-card" data-cat="see"><span class="cat-tag">See &amp; show</span><h3>Ask about one part</h3><p>Drag a box around anything, or say “explain option C”.</p></article>
-    <article class="cat-card" data-cat="see"><span class="cat-tag">See &amp; show</span><h3>Screen watchers</h3><p>“Tell me when the build finishes.” A notification when it does.</p></article>
-    <article class="cat-card" data-cat="see"><span class="cat-tag">See &amp; show</span><h3>Glance cards</h3><p>Weather, places nearby, calendar, reminders and timers, right in the notch.</p></article>
-    <article class="cat-card" data-cat="plan"><span class="cat-tag">Plan</span><h3>Canvas to calendar</h3><p>Your Canvas deadlines in a Wisp calendar, synced every hour.</p></article>
-    <article class="cat-card" data-cat="plan"><span class="cat-tag">Plan</span><h3>Daily checklist</h3><p>Due dates and events in Reminders, with unfinished items rolled over.</p></article>
-    <article class="cat-card" data-cat="plan"><span class="cat-tag">Plan</span><h3>Study blocks</h3><p>Focus time proposed in your free gaps. Nothing is written without your OK.</p></article>
-    <article class="cat-card" data-cat="plan"><span class="cat-tag">Plan</span><h3>Study mode</h3><p>A focus timer in the notch that hides distracting apps and sites.</p></article>
-    <article class="cat-card" data-cat="plan"><span class="cat-tag">Plan</span><h3>Automations</h3><p>Say it, pick a template, or save an answer. Runs on a schedule or an event.</p></article>
-    <article class="cat-card" data-cat="team"><span class="cat-tag">Team</span><h3>Buddies</h3><p>Named agents with their own job, chat, memory, model and tools.</p></article>
-    <article class="cat-card" data-cat="team"><span class="cat-tag">Team</span><h3>Hand-offs</h3><p>One buddy's finished answer starts the next.</p></article>
-    <article class="cat-card" data-cat="team"><span class="cat-tag">Team</span><h3>Ask the team</h3><p>Ask several buddies at once, or split work into side threads.</p></article>
-    <article class="cat-card" data-cat="team"><span class="cat-tag">Team</span><h3>Group chats</h3><p>Several buddies in one chat. @name picks who answers.</p></article>
-    <article class="cat-card" data-cat="team"><span class="cat-tag">Team</span><h3>Workflows</h3><p>Draw buddies, conditions and approvals as a flow on a canvas.</p></article>
-    <article class="cat-card" data-cat="team"><span class="cat-tag">Team</span><h3>Backup models</h3><p>If a model is down or out of credit, the next one takes over.</p></article>
-    <article class="cat-card" data-cat="remember"><span class="cat-tag">Remember</span><h3>Private brain</h3><p>A local wiki in Obsidian format, built from your files and conversations.</p></article>
-    <article class="cat-card" data-cat="remember"><span class="cat-tag">Remember</span><h3>Buddy memory</h3><p>Each buddy keeps its own notes and tidies them. Yours are never touched.</p></article>
-    <article class="cat-card" data-cat="remember"><span class="cat-tag">Remember</span><h3>Learned shortcuts</h3><p>Save a finished task and replay it later without the model.</p></article>
-    <article class="cat-card" data-cat="remember"><span class="cat-tag">Remember</span><h3>Usage log</h3><p>Tokens and cost per turn. Counts only, never content.</p></article>
-    <article class="cat-card" data-cat="connect"><span class="cat-tag">Connect</span><h3>Any model</h3><p>Ollama, Apple on-device, Claude, GPT, Gemini, Grok or OpenRouter.</p></article>
-    <article class="cat-card" data-cat="connect"><span class="cat-tag">Connect</span><h3>500+ apps</h3><p>MCP servers and Composio for Gmail, GitHub, Notion and more.</p></article>
-    <article class="cat-card" data-cat="connect"><span class="cat-tag">Connect</span><h3>Dictation</h3><p>Hold <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd> to type by voice into any app, on-device.</p></article>
-    <article class="cat-card" data-cat="connect"><span class="cat-tag">Connect</span><h3>Hands-free</h3><p>Double-tap <kbd>⌃</kbd> and talk without holding a key.</p></article>
+    <div class="list">
+      <article data-cat="do"><h3>Draft emails</h3><p>An editable draft, addressed from Contacts. Nothing sends until you press Send.</p></article>
+      <article data-cat="do"><h3>Text people</h3><p>“Text mom I'm running late” finds the right person and shows the message first.</p></article>
+      <article data-cat="do"><h3>Browser errands</h3><p>Works through pages in its own tab and asks before anything irreversible.</p></article>
+      <article data-cat="do"><h3>Tidy Chrome tabs</h3><p>Groups tabs by site or topic and closes duplicates.</p></article>
+      <article data-cat="do"><h3>Arrange windows</h3><p>Halves, quarters, thirds, maximize, next display. No model call.</p></article>
+      <article data-cat="do"><h3>Timers and music</h3><p>“Set a timer for 25 minutes.” “Pause the music.” Instantly.</p></article>
+      <article data-cat="do"><h3>Apple Shortcuts</h3><p>Runs your Shortcuts by name, always with your OK.</p></article>
+      <article data-cat="do"><h3>Native apps</h3><p>Clicks and types in Mac apps through cua-driver, with each action shown first.</p></article>
+      <article data-cat="see"><h3>Point at anything</h3><p>A labelled marker on the control you asked about, in about a tenth of a second.</p></article>
+      <article data-cat="see"><h3>Guided walkthroughs</h3><p>Steps on your live screen, ticked off as you click, or done for you.</p></article>
+      <article data-cat="see"><h3>Working on the page</h3><p>Handwritten steps beside a problem, one line at a time. Save it as a PNG.</p></article>
+      <article data-cat="see"><h3>Note cards</h3><p>Explanations on movable cards you can ask follow-ups on.</p></article>
+      <article data-cat="see"><h3>Ask about one part</h3><p>Drag a box around anything, or say “explain option C”.</p></article>
+      <article data-cat="see"><h3>Screen watchers</h3><p>“Tell me when the build finishes.” A notification when it does.</p></article>
+      <article data-cat="see"><h3>Glance cards</h3><p>Weather, places nearby, calendar, reminders and timers, right in the notch.</p></article>
+      <article data-cat="plan"><h3>Canvas to calendar</h3><p>Your Canvas deadlines in a Wisp calendar, synced every hour.</p></article>
+      <article data-cat="plan"><h3>Daily checklist</h3><p>Due dates and events in Reminders, with unfinished items rolled over.</p></article>
+      <article data-cat="plan"><h3>Study blocks</h3><p>Focus time proposed in your free gaps. Nothing is written without your OK.</p></article>
+      <article data-cat="plan"><h3>Study mode</h3><p>A focus timer in the notch that hides distracting apps and sites.</p></article>
+      <article data-cat="plan"><h3>Automations</h3><p>Say it, pick a template, or save an answer. Runs on a schedule or an event.</p></article>
+      <article data-cat="team"><h3>Buddies</h3><p>Named agents with their own job, chat, memory, model and tools.</p></article>
+      <article data-cat="team"><h3>Hand-offs</h3><p>One buddy's finished answer starts the next.</p></article>
+      <article data-cat="team"><h3>Ask the team</h3><p>Ask several buddies at once, or split work into side threads.</p></article>
+      <article data-cat="team"><h3>Group chats</h3><p>Several buddies in one chat. @name picks who answers.</p></article>
+      <article data-cat="team"><h3>Workflows</h3><p>Draw buddies, conditions and approvals as a flow on a canvas.</p></article>
+      <article data-cat="team"><h3>Backup models</h3><p>If a model is down or out of credit, the next one takes over.</p></article>
+      <article data-cat="remember"><h3>Private brain</h3><p>A local wiki in Obsidian format, built from your files and conversations.</p></article>
+      <article data-cat="remember"><h3>Buddy memory</h3><p>Each buddy keeps its own notes and tidies them. Yours are never touched.</p></article>
+      <article data-cat="remember"><h3>Learned shortcuts</h3><p>Save a finished task and replay it later without the model.</p></article>
+      <article data-cat="remember"><h3>Usage log</h3><p>Tokens and cost per turn. Counts only, never content.</p></article>
+      <article data-cat="connect"><h3>Any model</h3><p>Ollama, Apple on-device, Claude, GPT, Gemini, Grok or OpenRouter.</p></article>
+      <article data-cat="connect"><h3>500+ apps</h3><p>MCP servers and Composio for Gmail, GitHub, Notion and more.</p></article>
+      <article data-cat="connect"><h3>Dictation</h3><p>Hold <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd> to type by voice into any app, on-device.</p></article>
+      <article data-cat="connect"><h3>Hands-free</h3><p>Double-tap <kbd>⌃</kbd> and talk without holding a key.</p></article>
     </div>
-  </div>
-</section>
+  </section>
 
-<!-- PRIVACY -->
-<section class="privacy" id="privacy">
-  <div class="wrap section-head reveal">
-    <p class="eyebrow">Privacy</p>
-    <h2>Your Mac is the<br>whole pipeline.</h2>
-    <p class="section-sub">By default, nothing about your screen, voice or words leaves this machine.</p>
-  </div>
-  <div class="wrap pipeline" data-pipeline>
-    <div class="pipe-line"><span data-pipe-fill></span></div>
-    <div class="pipe-node"><b>Your voice</b><span>Parakeet, on the Neural Engine</span></div>
-    <div class="pipe-node"><b>Your screen</b><span>Accessibility and Vision OCR</span></div>
-    <div class="pipe-node"><b>Your model</b><span>Ollama on localhost</span></div>
-    <div class="pipe-node"><b>Your answer</b><span>Kokoro voice, on-device</span></div>
-  </div>
-  <div class="wrap cards3 reveal">
-    <article><h3>Local first</h3><p>The default model runs on your Mac through Ollama. Brain pages are plain markdown files on your disk.</p></article>
-    <article><h3>Cloud is opt-in</h3><p>Claude, GPT and Gemini are bring-your-own-key, or use your Claude subscription. Wisp labels clearly when a screenshot would leave your Mac.</p></article>
-    <article><h3>Nothing to track you</h3><p>No account, no analytics code, no telemetry. Keys and feed URLs live in your login Keychain. The usage log keeps counts, never content.</p></article>
-  </div>
-  <div class="wrap leaves reveal">
-    <div class="leaves-col leaves-default">
-      <h3>By default, stays on your Mac</h3>
-      <ul><li>Your voice and speech-to-text</li><li>Your screen, read by Accessibility and OCR</li><li>The model's replies, through Ollama</li><li>Your brain pages and buddy memory</li><li>Your keys, in your login Keychain</li></ul>
+  <!-- PRIVACY -->
+  <section id="privacy">
+    <div class="chapter-head rise">
+      <p class="kicker" style="--k:#3FA57E"><i style="--k:#3FA57E"></i>Privacy</p>
+      <h2>Nothing leaves.<br>By design.</h2>
+      <p class="statement">Your Mac is the whole pipeline. <span>By default nothing about your screen, voice or words leaves this machine. No account, no analytics, no telemetry.</span></p>
     </div>
-    <div class="leaves-col leaves-optin">
-      <h3>Only if you opt in</h3>
-      <ul><li>Prompts to Claude, GPT or Gemini with your own key</li><li>A screenshot, and Wisp labels it clearly first</li><li>Apps you connect through MCP or Composio</li><li>Nothing else. No account, no analytics, no telemetry</li></ul>
+    <div class="panel mint rise privacy-panel" data-route="local">
+      <div class="route-toggle" role="group" aria-label="Where your words go">
+        <button type="button" data-route-choice="local" aria-pressed="true">Stays on your Mac</button>
+        <button type="button" data-route-choice="cloud" aria-pressed="false">With your own cloud key</button>
+      </div>
+      <div class="flow-label"><span>YOUR MAC</span><span class="route-state" aria-live="polite"><i></i><em data-route-text>All on-device</em></span></div>
+      <div class="flow">
+        <div><b>Your voice</b><small>Parakeet · Neural Engine</small></div>
+        <div><b>Your screen</b><small>Accessibility · OCR</small></div>
+        <div class="flow-model"><b data-route-model>Your model</b><small data-route-model-detail>Ollama · localhost</small></div>
+        <div><b>Your answer</b><small>Kokoro · on-device</small></div>
+      </div>
+      <p class="route-note" data-route-note>Your voice, your screen and the model's answer never leave this Mac. There's no route out, so there's nothing to switch off.</p>
     </div>
-  </div>
-  <ul class="wrap provider-row reveal" aria-label="Models">
-    <li><b>Ollama</b><span>Default · on your Mac</span></li>
-    <li><b>Apple on-device</b><span>On your Mac</span></li>
-    <li><b>Claude</b><span>Your key or subscription</span></li>
-    <li><b>GPT</b><span>Your key</span></li>
-    <li><b>Gemini</b><span>Your key</span></li>
-  </ul>
-</section>
+    <div class="split">
+      <div class="rise"><h3>Stays on your Mac <span class="pill">Default</span></h3>
+        <ul><li>Your voice and speech-to-text</li><li>Your screen, read by Accessibility and OCR</li><li>The model's replies, through Ollama</li><li>Your brain pages and buddy memory</li><li>Your keys, in your login Keychain</li></ul></div>
+      <div class="optin rise"><h3>Only if you opt in <span class="pill">Your call</span></h3>
+        <ul><li>Prompts to Claude, GPT or Gemini with your own key</li><li>A screenshot, and Wisp labels it clearly first</li><li>Apps you connect through MCP or Composio</li><li>Nothing else</li></ul></div>
+    </div>
+  </section>
 
-<!-- GET -->
-<section class="get" id="get">
-  <div class="wrap get-inner reveal">
-    <div>
-      <p class="eyebrow">Get Wisp</p>
-      <h2>Up and running in a few minutes.</h2>
-      <p class="section-sub">One command installs it, or drag it in from a .dmg. It's free and AGPL-3.0 licensed.</p>
+  <!-- GET -->
+  <section class="get" id="get">
+    <div class="rise">
+      <h2>Give it a place<br>in your notch.</h2>
+      <p class="statement">Free and open source. <span>One command installs it, or drag it in from a .dmg.</span></p>
       <ul class="reqs">
         <li>Apple-silicon Mac on macOS 26 or later</li>
         <li>No Apple ID or sudo needed</li>
         <li>Offers to set up <a href="https://ollama.com/download">Ollama</a> for the default local model</li>
       </ul>
-      <div class="cta-row">
-        <a class="btn btn-lg" href="https://github.com/anaylab/wisp/releases/latest/download/Wisp.dmg">Download .dmg</a>
-        <a class="btn btn-quiet btn-lg" href="https://github.com/anaylab/wisp">View on GitHub</a>
+      <div class="hero-cta" style="margin-top:24px">
+        <a class="btn btn-dark btn-lg" href="https://github.com/anaylab/wisp/releases/latest/download/Wisp.dmg">Download .dmg</a>
+        <a class="btn btn-lg" href="https://github.com/anaylab/wisp">View on GitHub</a>
       </div>
     </div>
-    <div class="code" role="group" aria-label="Install commands">
-      <div class="code-bar"><span></span><span></span><span></span><button class="copy" id="copy" type="button">Copy</button></div>
-<pre id="code"><code><span class="c"># paste in Terminal</span>
+    <div class="panel dusk">
+      <div class="code rise" role="group" aria-label="Install commands">
+        <div class="code-bar"><i></i><i></i><i></i><button class="copy" id="copy" type="button">Copy</button></div>
+<pre><code><span class="c"># paste in Terminal</span>
 curl -fsSL https://anaylab.github.io/wisp/install.sh | bash
 
 <span class="c"># then hold ⌃⌥ and talk.
 # Update later by running it again.</span></code></pre>
+      </div>
     </div>
-  </div>
-</section>
+  </section>
 
-<!-- FAQ -->
-<section class="faq" id="faq">
-  <div class="wrap section-head reveal">
-    <p class="eyebrow">Before you try it</p>
-    <h2>Questions, answered plainly.</h2>
-  </div>
-  <div class="wrap faq-list">
-    <h3 class="faq-group">Privacy &amp; control</h3>
-    <details><summary>What leaves my Mac?</summary><p>By default, nothing. Speech to text, voice, OCR and the local model all run on-device. The only network use by default is a one-time download of the speech models and optional weather and places lookups, which send a place name or query, never a screenshot. If you pick a cloud model, your transcript and screenshots go to that provider, and Wisp says so.</p></details>
-    <details><summary>Can it do something I didn't want?</summary><p>Anything that sends, deletes, pays, posts, invites or runs a command shows a card first, even if you turned on auto-approve, and you can edit the wording before you allow it. Password and payment fields in the browser are refused outright. Scheduled automations only get tools that never prompt.</p></details>
-    <h3 class="faq-group">Using Wisp</h3>
-    <details><summary>Is it really free?</summary><p>Yes. Wisp is open source under the AGPL-3.0 license, and the default setup costs nothing to run because the model, speech and voice are all on your Mac. If you choose a cloud model, you pay that provider with your own key or subscription.</p></details>
-    <details><summary>Which Macs does it need?</summary><p>An Apple-silicon Mac on macOS 26 or later, since the notch uses Liquid Glass. 16 GB of memory is recommended for the local model.</p></details>
-    <details><summary>Does it work in my apps?</summary><p>Pointing, walkthroughs and screen reading work anywhere: native apps through Accessibility and everything else through on-device OCR. Browser control works with Chrome and Safari.</p></details>
-    <details><summary>Why isn't this notarized?</summary><p>Notarizing needs Apple's paid developer program. The install command downloads with curl, which macOS doesn't flag, and checks a checksum and signature first. The .dmg works too, after one right-click approval the first time. A notarized build may come later.</p></details>
-  </div>
-</section>
-
-<!-- CLOSING -->
-<section class="closing">
-  <div class="wrap reveal">
-    <img src="assets/brand/mark-gradient.svg" alt="" width="72" height="72">
-    <h2>Stop doing the busywork.<br><span class="ink-grad">Just ask.</span></h2>
-    <div class="cta-row center">
-      <a class="btn btn-lg" href="#get">Get Wisp</a>
-      <a class="btn btn-quiet btn-lg" href="https://github.com/anaylab/wisp">Star on GitHub</a>
+  <!-- FAQ -->
+  <section class="faq" id="faq">
+    <div><h2>Questions,<br>plainly answered.</h2></div>
+    <div class="faq-list">
+      <details><summary>What leaves my Mac?</summary><p>By default, nothing. Speech to text, voice, OCR and the local model all run on-device. The only network use by default is a one-time download of the speech models and optional weather and places lookups, which send a place name or query, never a screenshot. If you pick a cloud model, your transcript and screenshots go to that provider, and Wisp says so.</p></details>
+      <details><summary>Can it do something I didn't want?</summary><p>Anything that sends, deletes, pays, posts, invites or runs a command shows a card first, even if you turned on auto-approve, and you can edit the wording before you allow it. Password and payment fields in the browser are refused outright. Scheduled automations only get tools that never prompt.</p></details>
+      <details><summary>Is it really free?</summary><p>Yes. Wisp is open source under the AGPL-3.0 license, and the default setup costs nothing to run because the model, speech and voice are all on your Mac. If you choose a cloud model, you pay that provider with your own key or subscription.</p></details>
+      <details><summary>Which Macs does it need?</summary><p>An Apple-silicon Mac on macOS 26 or later, since the notch uses Liquid Glass. 16 GB of memory is recommended for the local model.</p></details>
+      <details><summary>Does it work in my apps?</summary><p>Pointing, walkthroughs and screen reading work anywhere: native apps through Accessibility and everything else through on-device OCR. Browser control works with Chrome and Safari.</p></details>
+      <details><summary>Why isn't this notarized?</summary><p>Notarizing needs Apple's paid developer program. The install command downloads with curl, which macOS doesn't flag, and checks a checksum and signature first. The .dmg works too, after one right-click approval the first time. A notarized build may come later.</p></details>
     </div>
-  </div>
-</section>
+  </section>
 
+  <!-- CLOSING -->
+  <section class="closing">
+    <img class="rise" src="assets/brand/mark-gradient.svg" alt="" width="52" height="52">
+    <h2 class="rise">Let it do the busywork.<br>You do the rest.</h2>
+    <p class="statement rise">Free for Mac. <span>Private by default.</span></p>
+    <div class="hero-cta rise">
+      <a class="btn btn-lg" href="https://github.com/anaylab/wisp">Star on GitHub</a>
+      <a class="btn btn-dark btn-lg" href="#get">Get Wisp</a>
+    </div>
+  </section>
+
+</div>
 </main>
 
 <footer class="footer">
-  <div class="wrap footer-inner">
-    <a class="brand" href="#top" aria-label="Wisp home"><img src="assets/brand/mark-gradient.svg" alt="" width="22" height="22"><span>wisp</span></a>
-    <nav aria-label="Footer">
-      <a href="https://github.com/anaylab/wisp">GitHub</a>
-      <a href="https://github.com/anaylab/wisp#readme">Docs</a>
-      <a href="https://github.com/anaylab/wisp/blob/main/CONTRIBUTING.md">Contribute</a>
-      <a href="https://github.com/anaylab/wisp/blob/main/SECURITY.md">Security</a>
-      <a href="https://github.com/anaylab/wisp/blob/main/LICENSE">AGPL-3.0 License</a>
-      <a href="https://anayparwal.pages.dev/wisp/">Built by Anay</a>
-    </nav>
-    <p>Made to stay out of your way.</p>
-  </div>
+  <a class="brand" href="#top" aria-label="Wisp home"><img src="assets/brand/mark-gradient.svg" alt="" width="22" height="22"><span>wisp</span></a>
+  <nav aria-label="Footer">
+    <a href="https://github.com/anaylab/wisp">GitHub</a>
+    <a href="https://github.com/anaylab/wisp#readme">Docs</a>
+    <a href="https://github.com/anaylab/wisp/blob/main/CONTRIBUTING.md">Contribute</a>
+    <a href="https://github.com/anaylab/wisp/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/anaylab/wisp/blob/main/LICENSE">AGPL-3.0 License</a>
+    <a href="https://anayparwal.pages.dev/wisp/">Built by Anay</a>
+  </nav>
+  <p>Made to stay out of your way, with care.</p>
 </footer>
 
 <script src="wisp-ui.js?v=1"></script>
 <script src="app-preview.js?v=4"></script>
 <script src="scenes.js?v=3"></script>
-<script src="script.js?v=16"></script>
+<script src="kite.js?v=2"></script>
 </body>
 </html>
