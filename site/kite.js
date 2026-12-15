@@ -121,10 +121,10 @@ window.wispWhenIdle(function () {
   var panel = document.querySelector(".privacy-panel");
   if (!panel) return;
   var ROUTES = {
-    local: { state: "All on-device", model: "Your model", detail: "Ollama · localhost",
-      note: "Your voice, your screen and the model's answer never leave this Mac. There's no route out, so there's nothing to switch off." },
-    cloud: { state: "One step leaves, labelled first", model: "Cloud model", detail: "Claude · GPT · Gemini, your key",
-      note: "Only the transcript and, if needed, a screenshot go to the provider you chose, and Wisp says so first. Speech and voice still stay on your Mac." }
+    local: { state: "All on-device", model: "Your model", detail: "Thinks on your Mac",
+      note: "Nothing you say or see leaves this Mac. There’s nothing to turn off." },
+    cloud: { state: "One step leaves, and Wisp tells you", model: "A cloud model", detail: "Claude, GPT or Gemini",
+      note: "Only your question, and a screenshot if it needs one, goes to the model you picked. Your voice still stays here." }
   };
   var buttons = Array.prototype.slice.call(panel.querySelectorAll("[data-route-choice]"));
   function show(routeName) {
@@ -158,4 +158,91 @@ window.wispWhenIdle(function () {
     });
   }, { threshold: 0.6 });
   numbers.forEach(function (element) { observer.observe(element); });
+})();
+
+// Runs a callback only while an element is on screen (true on entering, false on leaving).
+function wispWhileVisible(element, onChange) {
+  if (!("IntersectionObserver" in window)) { onChange(true); return; }
+  new IntersectionObserver(function (entries) { onChange(entries[0].isIntersecting); }, { threshold: 0.3 }).observe(element);
+}
+
+// How it works: the three steps light up in turn, and the matching layer of the stack with them.
+(function () {
+  var list = document.querySelector("[data-steps]");
+  var stack = document.querySelector(".stack");
+  if (!list || !stack) return;
+  var steps = Array.prototype.slice.call(list.children);
+  var layers = Array.prototype.slice.call(stack.querySelectorAll("[data-layer]"));
+  var current = 0, timer = 0;
+  function show(index) {
+    current = index;
+    steps.forEach(function (step, stepIndex) { step.classList.toggle("on", stepIndex === index); });
+    layers.forEach(function (layer) { layer.classList.toggle("on", Number(layer.dataset.layer) === index); });
+    stack.dataset.step = String(index);
+  }
+  steps.forEach(function (step, index) {
+    step.addEventListener("mouseenter", function () { window.clearInterval(timer); timer = 0; show(index); });
+  });
+  list.addEventListener("mouseleave", function () { if (!timer) timer = window.setInterval(function () { show((current + 1) % steps.length); }, 2600); });
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  wispWhileVisible(list, function (isVisible) {
+    window.clearInterval(timer); timer = 0;
+    if (isVisible) timer = window.setInterval(function () { show((current + 1) % steps.length); }, 2600);
+  });
+})();
+
+// A day with Wisp: a list of errands beside one live scene. It moves to the next errand when the
+// scene has played through, pauses while the pointer is over it, and a click picks one.
+(function () {
+  var showcase = document.querySelector("[data-showcase]");
+  if (!showcase) return;
+  var tabs = Array.prototype.slice.call(showcase.querySelectorAll("[role=tab]"));
+  var views = Array.prototype.slice.call(showcase.querySelectorAll("[role=tabpanel]"));
+  var HOLD_SECONDS = 2.2;
+  var current = 0, timer = 0, isVisible = false, isPaused = false;
+  var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function schedule() {
+    window.clearTimeout(timer);
+    var tab = tabs[current];
+    tab.classList.remove("running"); void tab.offsetWidth;
+    if (!isVisible || isPaused || reduceMotion) return;
+    var seconds = parseFloat(tab.dataset.seconds) + HOLD_SECONDS;
+    tab.style.setProperty("--run", seconds + "s");
+    tab.classList.add("running");
+    timer = window.setTimeout(function () { select((current + 1) % tabs.length, false); }, seconds * 1000);
+  }
+  function select(index, focus) {
+    tabs[current].classList.remove("running");
+    current = index;
+    tabs.forEach(function (tab, tabIndex) { tab.setAttribute("aria-selected", String(tabIndex === index)); tab.tabIndex = tabIndex === index ? 0 : -1; });
+    views.forEach(function (view, viewIndex) { view.hidden = viewIndex !== index; });
+    if (focus) tabs[index].focus();
+    schedule();
+  }
+  tabs.forEach(function (tab, index) {
+    tab.tabIndex = index === 0 ? 0 : -1;
+    tab.addEventListener("click", function () { select(index, false); });
+    tab.addEventListener("keydown", function (event) {
+      var step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      select((index + step + tabs.length) % tabs.length, true);
+    });
+  });
+  showcase.addEventListener("mouseenter", function () { isPaused = true; schedule(); });
+  showcase.addEventListener("mouseleave", function () { isPaused = false; schedule(); });
+  wispWhileVisible(showcase, function (visible) { isVisible = visible; schedule(); });
+})();
+
+// The feature list shows four rows; the rest are a click away.
+(function () {
+  var button = document.querySelector("[data-more]");
+  var list = document.querySelector(".list.is-short");
+  if (!button || !list) return;
+  button.addEventListener("click", function () {
+    var isOpen = list.classList.toggle("is-short") === false;
+    button.setAttribute("aria-expanded", String(isOpen));
+    button.textContent = isOpen ? "Show fewer" : "See all 34";
+    if (!isOpen) list.scrollIntoView({ block: "nearest" });
+  });
 })();
