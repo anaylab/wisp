@@ -24,5 +24,8 @@ Wisp translates behaviour and prompt ideas into Swift; no Rowboat source files a
   - leanring-buddy/MailInbox/  (the Important / Everything else email triage and learning
     from the user's corrections, from Rowboat's classify_thread.ts and
     email_importance_feedback.ts; replies drafted ahead for important mail)
+  - leanring-buddy/Meetings/  (the meeting note taker: detect a call, offer, never record on
+    its own, notes beside a live transcript, summary merged after the user's notes, from
+    Rowboat's meetings/detector.ts and knowledge/summarize_meeting.ts)
 
 Because of this, the combined work is distributed under AGPL-3.0.

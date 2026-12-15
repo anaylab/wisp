@@ -78,7 +78,12 @@ Rowboat reference: `packages/core/src/knowledge/sync_gmail.ts` (2168 lines), `cl
 - **Tests.** `Tests/Inbox`: importance policy, correction → rules plan, AppleScript reply parsing, draft
   eligibility.
 
-## Phase 2 — Meetings (note taker)
+## Phase 2 — Meetings (note taker) — first cut on `feature/meetings`
+
+Built: detection + offer, mic/call capture (process tap), live Parakeet transcript, notes beside it, summary after
+the user's notes, Brain event page linked from invitees, action items to Reminders on a click. Not built yet: meeting
+prep from Inbox threads, keeping audio, a notch indicator (the floating pill carries the recording state).
+
 
 Rowboat reference: `packages/core/src/meetings/detector.ts`, `knowledge/summarize_meeting.ts`,
 `meeting_prep*.ts`, and `apps/x/GRANOLA_PARITY.md` (the behaviour we copy: detect, offer, never

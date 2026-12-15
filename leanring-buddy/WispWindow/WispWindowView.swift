@@ -102,6 +102,8 @@ struct WispWindowView: View {
             ChatPage(companionManager: companionManager, taskRegistry: taskRegistry)
         case .mail:
             MailInboxPage()
+        case .meetings:
+            MeetingsPage()
         case .buddies:
             BuddiesPage(taskRegistry: taskRegistry)
         case .automations:

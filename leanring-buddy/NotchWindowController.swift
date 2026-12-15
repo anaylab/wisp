@@ -176,6 +176,8 @@ final class NotchWindowController {
         }
         JobsEngine.shared.start()
         MailInboxEngine.shared.start()
+        MeetingDetectionMonitor.shared.start()
+        MeetingPanelController.shared.start()
         // Study mode: a phase ending flashes the island like other finished work.
         StudySessionController.shared.flashIslandSuccess = { [weak companionManager] in
             companionManager?.flashIsland(.success)
