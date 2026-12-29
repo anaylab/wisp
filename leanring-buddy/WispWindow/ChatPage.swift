@@ -328,7 +328,7 @@ struct ChatComposer: View {
                 .disabled(trimmedText.isEmpty)
                 .pointerCursor(isEnabled: !trimmedText.isEmpty)
                 .accessibilityLabel("Send")
-                .nativeTooltip("Send (Return). Wisp sees your screen behind this window.")
+                .nativeTooltip("Send (Return). Wisp can look at your screen behind this window.")
             }
             .padding(.leading, 16)
             .padding(.trailing, 7)

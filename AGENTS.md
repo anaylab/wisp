@@ -643,6 +643,13 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   Location permission on first use). Managed in the Wisp window's **Connections → Sources** page. Adding an
   app = one data provider + one template.
 - **Screen Capture**: ScreenCaptureKit, multi-monitor, downscaled to 896px
+- **When the screen is sent**: a selected screen part always sends it. The local model gets it when `LocalOllamaAPI.promptLikelyRefersToScreen`
+  matches (loose: a miss is a wrong answer). A **cloud model** gets it only when `ScreenQuestionPolicy.isClearlyAboutScreen` matches (strict: a miss
+  costs one more call, a wrong match sends the screen off the Mac). Otherwise a note says it isn't attached and the run offers `look_at_screen`
+  (`AgentRunToolkit.lookAtScreen`, handled in `AgentTurnRunner`, never in the registry); `read_screen_text` is held back for that turn. A look hands
+  over the captures from the moment of the question, or fresh ones once another tool has run, and tags then resolve against those
+  (`CompanionManager.ScreenSeenByModel`). Usage log and History record it. Tested by `Tests/AgentRuntimeIntegration/LookAtScreenTests.swift`
+  (live on Haiku with `WISP_LIVE_LOOK=1`, using a drawn picture).
 - **Element Pointing**: the model embeds `[POINT:x,y:label:screenN]` tags; `CompanionManager`
   parses them and turns each into a `.marker` `ScreenAnnotation` (a point in the screenshot's
   pixel space) applied to the correct monitor. There is no flying cursor — the marker is a

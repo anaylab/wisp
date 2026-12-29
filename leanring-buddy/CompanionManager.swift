@@ -1853,6 +1853,69 @@ final class CompanionManager: ObservableObject {
     /// been dealt with — selected, or not found — and the turn goes on as is.
     /// `skipsLearnedShortcuts` is set when a learned shortcut failed before doing
     /// anything and the request is being handed to the model instead.
+    /// The screen as the model saw it this turn: what went with the question, or what it looked at.
+    private final class ScreenSeenByModel {
+        var captures: [CompanionScreenCapture]
+        var accessibilityElementSnapshot: AccessibilityElementSnapshot?
+        var screenTextSnapshot: ScreenTextSnapshot?
+        var wasSent: Bool
+        /// The element and text lists handed over by looks, which must not reach the stored transcript.
+        var contextTextsFromLooking: [String] = []
+
+        init(
+            captures: [CompanionScreenCapture],
+            accessibilityElementSnapshot: AccessibilityElementSnapshot?,
+            screenTextSnapshot: ScreenTextSnapshot?,
+            wasSent: Bool
+        ) {
+            self.captures = captures
+            self.accessibilityElementSnapshot = accessibilityElementSnapshot
+            self.screenTextSnapshot = screenTextSnapshot
+            self.wasSent = wasSent
+        }
+    }
+
+    /// Each label states the screenshot's real pixel size, so coordinates the model writes are in
+    /// the image's own space.
+    private static func labeledImages(from captures: [CompanionScreenCapture]) -> [(data: Data, label: String)] {
+        captures.map { capture in
+            let dimensionInfo = " (image dimensions: \(capture.screenshotWidthInPixels)x\(capture.screenshotHeightInPixels) pixels)"
+            return (data: capture.imageData, label: capture.label + dimensionInfo)
+        }
+    }
+
+    /// Answers `look_at_screen`. Hands over the screen from the moment of the question, which is what
+    /// the user meant and not whatever they opened since, unless a tool has changed it meanwhile.
+    private static func lookAtScreen(
+        updating screen: ScreenSeenByModel,
+        accessibilityElementSnapshotTask: Task<AccessibilityElementSnapshot?, Never>?,
+        screenMayHaveChanged: Bool
+    ) async -> AgentScreenLook? {
+        if screenMayHaveChanged || screen.captures.isEmpty {
+            async let freshElements = AccessibilityElementSnapshotter.captureFrontmostApplicationSnapshot()
+            guard let freshCaptures = try? await CompanionScreenCaptureUtility.captureAllScreensAsJPEG(),
+                  !freshCaptures.isEmpty else { return nil }
+            screen.captures = freshCaptures
+            screen.accessibilityElementSnapshot = await freshElements
+        } else {
+            screen.accessibilityElementSnapshot = await accessibilityElementSnapshotTask?.value
+        }
+        screen.screenTextSnapshot = await ScreenTextRecognizer.shared.snapshot(
+            for: screen.captures,
+            waitingAtMost: ScreenTextRecognizer.turnWaitBudgetSeconds
+        )
+        guard !Task.isCancelled else { return nil }
+
+        let contextText = ScreenTextSnapshot.screenContextPromptText(
+            accessibilityElementPromptText: screen.accessibilityElementSnapshot?.promptText() ?? "",
+            screenTextSnapshot: screen.screenTextSnapshot
+        )
+        screen.contextTextsFromLooking.append(contextText)
+        screen.wasSent = true
+        PerfMetricsRecorder.shared.recordScreenshotDecision(didAttach: true)
+        return AgentScreenLook(images: labeledImages(from: screen.captures), contextText: contextText)
+    }
+
     private func sendTranscriptToClaudeWithScreenshot(
         transcript: String,
         historyTitle: String? = nil,
@@ -2056,8 +2119,10 @@ final class CompanionManager: ObservableObject {
         // how long a turn takes, so timings are only comparable between turns
         // that made the same choice. Reuses the client's own predicate rather
         // than restating the rule. The screen-relevance heuristic only gates
-        // the local model, whose vision encoding is the costly part; a cloud
-        // provider is sent the screenshot regardless.
+        // the local model, whose vision encoding is the costly part. A cloud model
+        // gets the screen only when the question is clearly about it
+        // (`ScreenQuestionPolicy`), since that sends it off this Mac; otherwise
+        // it can ask through `look_at_screen`.
         //
         // This decision must gate the images actually sent below — not just the
         // metric. A local vision model handed an irrelevant screenshot does not
@@ -2065,9 +2130,14 @@ final class CompanionManager: ObservableObject {
         // instead of the question (e.g. a "coffee near me" turn reading whatever
         // window happens to be open), so a world question like a places request
         // only behaves when the screen is left out.
-        let shouldAttachScreenshot = !isSelectedModelProviderLocal
-            || LocalOllamaAPI.promptLikelyRefersToScreen(transcript)
-            || focusedScreenRegion != nil
+        let shouldAttachScreenshot = focusedScreenRegion != nil
+            || (isSelectedModelProviderLocal
+                ? LocalOllamaAPI.promptLikelyRefersToScreen(transcript)
+                : ScreenQuestionPolicy.isClearlyAboutScreen(transcript))
+        let modelCanAskToLook = !shouldAttachScreenshot
+            && !isSelectedModelProviderLocal
+            && Self.isAgentModeEnabled
+            && selectedModelProvider.capabilities.supportsVision
         PerfMetricsRecorder.shared.recordScreenshotDecision(didAttach: shouldAttachScreenshot)
         // For the usage log: when this turn began, and which provider ran it
         // (captured now, since the user can switch providers mid-turn).
@@ -2102,7 +2172,7 @@ final class CompanionManager: ObservableObject {
                 // Accessibility permission; pointing then falls back to
                 // coordinates.
                 let accessibilityElementSnapshotTask: Task<AccessibilityElementSnapshot?, Never>? =
-                    shouldAttachScreenshot
+                    shouldAttachScreenshot || modelCanAskToLook
                         ? Task { await AccessibilityElementSnapshotter.captureFrontmostApplicationSnapshot() }
                         : nil
 
@@ -2111,7 +2181,9 @@ final class CompanionManager: ObservableObject {
                 let screenCaptures = try await claimScreenCaptures()
                 PerfMetricsRecorder.shared.endPhase(.screenCapture)
 
-                let accessibilityElementSnapshot = await accessibilityElementSnapshotTask?.value
+                let accessibilityElementSnapshot = shouldAttachScreenshot
+                    ? await accessibilityElementSnapshotTask?.value
+                    : nil
                 // On-device OCR of the same screenshots, started when they were
                 // captured, so the model can quote the screen's text and point
                 // at a line by id ([POINT:t7:label]). Waits at most ~400ms for
@@ -2169,7 +2241,24 @@ final class CompanionManager: ObservableObject {
                     )
                 }
 
-                let perTurnContextText = [accessibilityElementPromptText, focusedRegionPromptText, brainPromptContextText]
+                // Tags in the reply resolve against the screen the model saw, which is the one it
+                // looked at when the question went without.
+                let screenSeenByModel = ScreenSeenByModel(
+                    captures: screenCaptures,
+                    accessibilityElementSnapshot: accessibilityElementSnapshot,
+                    screenTextSnapshot: screenTextSnapshot,
+                    wasSent: shouldAttachScreenshot
+                )
+                let missingScreenNote: String
+                if modelCanAskToLook {
+                    missingScreenNote = ScreenQuestionPolicy.noteWhenModelCanLook
+                } else if !shouldAttachScreenshot && !isSelectedModelProviderLocal {
+                    missingScreenNote = ScreenQuestionPolicy.noteWhenModelCannotLook
+                } else {
+                    missingScreenNote = ""
+                }
+
+                let perTurnContextText = [missingScreenNote, accessibilityElementPromptText, focusedRegionPromptText, brainPromptContextText]
                     .filter { !$0.isEmpty }
                     .joined(separator: "\n\n")
 
@@ -2184,10 +2273,7 @@ final class CompanionManager: ObservableObject {
                 // model answers the question itself rather than describing
                 // whatever is on screen. Screens are still captured (cheaply,
                 // speculatively) so the choice stays here and nowhere else.
-                let labeledImages: [(data: Data, label: String)] = shouldAttachScreenshot ? screenCaptures.map { capture in
-                    let dimensionInfo = " (image dimensions: \(capture.screenshotWidthInPixels)x\(capture.screenshotHeightInPixels) pixels)"
-                    return (data: capture.imageData, label: capture.label + dimensionInfo)
-                } : []
+                let labeledImages = shouldAttachScreenshot ? Self.labeledImages(from: screenCaptures) : []
                 let labeledImagesIncludingCloseUp = labeledImages + (focusedRegionCloseUpImage.map { [$0] } ?? [])
 
                 // Prior exchanges, projected down to what this request should
@@ -2213,8 +2299,21 @@ final class CompanionManager: ObservableObject {
                     isAgentTurnInProgress = true
                     defer { isAgentTurnInProgress = false }
 
+                    var runToolkit = AgentRunToolkit()
+                    if modelCanAskToLook {
+                        // One way to see the screen, so the usage log and History can say it was seen.
+                        runToolkit.excludedToolNames = ["read_screen_text"]
+                        runToolkit.lookAtScreen = { screenMayHaveChanged in
+                            await Self.lookAtScreen(
+                                updating: screenSeenByModel,
+                                accessibilityElementSnapshotTask: accessibilityElementSnapshotTask,
+                                screenMayHaveChanged: screenMayHaveChanged
+                            )
+                        }
+                    }
                     let runner = AgentTurnRunner(
                         modelProvider: selectedModelProvider,
+                        toolkit: runToolkit,
                         speakConfirmation: { [weak self] question in
                             guard let self else { return }
                             await self.speakConfirmationQuestion(question)
@@ -2368,9 +2467,9 @@ final class CompanionManager: ObservableObject {
                 let accessibilityElementRegionResolver: (String) -> AccessibilityElementResolvedRegion? = { elementID in
                     Self.resolveScreenElementRegion(
                         elementID: elementID,
-                        accessibilityElementSnapshot: accessibilityElementSnapshot,
-                        screenTextSnapshot: screenTextSnapshot,
-                        screenCaptures: screenCaptures
+                        accessibilityElementSnapshot: screenSeenByModel.accessibilityElementSnapshot,
+                        screenTextSnapshot: screenSeenByModel.screenTextSnapshot,
+                        screenCaptures: screenSeenByModel.captures
                     )
                 }
                 let annotationResult = ScreenAnnotationParser.parse(
@@ -2442,14 +2541,14 @@ final class CompanionManager: ObservableObject {
                     // rather than drawn all at once.
                     let didStartGuidedWalkthrough = beginGuidedWalkthrough(
                         from: annotationsToDraw,
-                        screenCaptures: screenCaptures,
+                        screenCaptures: screenSeenByModel.captures,
                         requestText: transcript
                     )
                     if !didStartGuidedWalkthrough {
                         // A lone [STEP:] has no position and nothing to draw.
                         let placedAnnotations = annotationsToDraw.filter { !$0.isUnplacedWalkthroughStep }
                         if !placedAnnotations.isEmpty {
-                            applyAnnotations(placedAnnotations, from: screenCaptures)
+                            applyAnnotations(placedAnnotations, from: screenSeenByModel.captures)
                         }
                     }
                 }
@@ -2480,11 +2579,13 @@ final class CompanionManager: ObservableObject {
                 // at `a12` next turn when `a12` has become a different element;
                 // the brain pages were picked for this request, and the next
                 // one picks its own.
-                if !perTurnContextText.isEmpty {
+                let contextTextsToDrop = Set([perTurnContextText] + screenSeenByModel.contextTextsFromLooking)
+                    .subtracting([""])
+                if !contextTextsToDrop.isEmpty {
                     recordedMessages = recordedMessages.map { recordedMessage in
                         var messageWithoutElementList = recordedMessage
                         messageWithoutElementList.blocks.removeAll { block in
-                            if case .text(let blockText) = block { return blockText == perTurnContextText }
+                            if case .text(let blockText) = block { return contextTextsToDrop.contains(blockText) }
                             return false
                         }
                         return messageWithoutElementList
@@ -2550,7 +2651,7 @@ final class CompanionManager: ObservableObject {
                     providerIdentifier: usageLogProviderIdentifier,
                     counts: usageCountsFromThisTurn,
                     durationSeconds: Date().timeIntervalSince(usageLogTurnStartedAt),
-                    screenshotWasAttached: shouldAttachScreenshot,
+                    screenshotWasAttached: screenSeenByModel.wasSent,
                     isBackgroundRun: false
                 )
                 PerfMetricsRecorder.shared.completeTurn()

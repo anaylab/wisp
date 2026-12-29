@@ -18,6 +18,23 @@ struct AgentRunTool: Sendable {
     let run: @MainActor @Sendable (JSONValue) async -> String
 }
 
+/// What a look at the screen hands back: the pictures, and the element and text lists for them.
+struct AgentScreenLook: Sendable {
+    let images: [(data: Data, label: String)]
+    let contextText: String
+}
+
+/// How a cloud model asks to see a screen that wasn't sent with the question.
+enum LookAtScreenTool {
+    static let name = "look_at_screen"
+    static let definition = BuddyToolDefinition(
+        name: name,
+        description: "See the user's screen: a picture of it, with its text and buttons. Use it whenever the answer depends on what the user is looking at and no screenshot is attached. Don't use it for questions you can answer without their screen, because it sends a picture of it off their Mac.",
+        inputSchema: .object(["type": .string("object"), "properties": .object([:])]),
+        metadata: .reading(.localMachine)
+    )
+}
+
 struct AgentRunToolkit: Sendable {
     /// Registry tools this run may neither see nor call.
     var excludedToolNames: Set<String> = []
@@ -43,6 +60,11 @@ struct AgentRunToolkit: Sendable {
     /// whatever it returns is added beside them, so the next model call sees
     /// it. Nil, or nothing returned, changes nothing.
     var takeSteeringMessages: (@MainActor @Sendable () -> [String])?
+
+    /// Set when the question went without the screen: offers `look_at_screen` and takes the picture
+    /// when the model calls it. True means another tool already ran, so the screen may have changed.
+    /// Nil back means it couldn't be captured.
+    var lookAtScreen: (@MainActor @Sendable (_ screenMayHaveChanged: Bool) async -> AgentScreenLook?)?
 
     static let none = AgentRunToolkit()
 

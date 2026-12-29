@@ -200,6 +200,7 @@ final class AgentTurnRunner {
             maximumToolCount: maximumToolCount,
             alwaysBoostComposioTools: runToolkit.alwaysOffersComposioTools
         ) + toolkit.additionalTools.map(\.definition)
+            + (toolkit.lookAtScreen == nil ? [] : [LookAtScreenTool.definition])
 
         var steps: [AgentStepRecord] = []
         var executedToolCalls: [ShortcutRecordedToolCall] = []
@@ -262,6 +263,9 @@ final class AgentTurnRunner {
             // than inside a provider, where the guarantee would only ever be
             // as good as that one provider.
             //
+            // The newest message keeps its images: after a look at the screen, that is where the
+            // picture the model asked for is.
+            //
             // Except for a provider that signs its reasoning against the whole
             // conversation so far (Claude): there, dropping the screenshot
             // would edit history mid-loop and void the thinking behind the
@@ -271,7 +275,9 @@ final class AgentTurnRunner {
                 && !modelProvider.capabilities.requiresAppendOnlyHistoryWithinTurn
             let request = ModelRequest(
                 systemPrompt: systemPrompt,
-                messages: dropsImagesOnLaterPasses ? messages.map(\.withoutImages) : messages,
+                messages: dropsImagesOnLaterPasses
+                    ? messages.dropLast().map(\.withoutImages) + messages.suffix(1)
+                    : messages,
                 tools: tools
             )
 
@@ -423,10 +429,40 @@ final class AgentTurnRunner {
             // as structured data and never materialises the tag at all.
             let assistantBlocks = turn.content
             var resultBlocks: [BuddyContentBlock] = []
+            var blocksFromLooking: [BuddyContentBlock] = []
             for call in requestedCalls {
                 try Task.checkCancellation()
 
                 let toolStartedAt = Date()
+
+                // Handled here because its result is a picture, and tool results are text. Not in
+                // `executedToolCalls`: looking does nothing worth replaying or counting as done.
+                if call.name == LookAtScreenTool.name, let lookAtScreen = toolkit.lookAtScreen {
+                    let look = await lookAtScreen(!executedToolCalls.isEmpty)
+                    try Task.checkCancellation()
+                    let lookStep = AgentStepRecord(
+                        kind: .tool(name: call.name),
+                        summary: look == nil ? "Couldn't see your screen" : "Looked at your screen",
+                        startedAt: toolStartedAt,
+                        durationSeconds: Date().timeIntervalSince(toolStartedAt),
+                        isError: look == nil
+                    )
+                    steps.append(lookStep)
+                    onStep(lookStep)
+                    resultBlocks.append(.toolResult(
+                        toolUseID: call.id, toolName: call.name,
+                        content: look == nil
+                            ? "the screen couldn't be captured. screen recording permission may be off."
+                            : "the user's screen is attached to this message.",
+                        isError: look == nil
+                    ))
+                    if let look {
+                        // One picture is enough when the model asks twice in one reply.
+                        blocksFromLooking = look.images.map { .image(data: $0.data, label: $0.label) }
+                        if !look.contextText.isEmpty { blocksFromLooking.append(.text(look.contextText)) }
+                    }
+                    continue
+                }
 
                 // No permission check here any more. The registry asks before
                 // it runs anything that needs asking, so a second check would
@@ -478,6 +514,9 @@ final class AgentTurnRunner {
                 )
             }
 
+            // After every tool result: providers want the results first.
+            resultBlocks += blocksFromLooking
+
             // Beside calls that did run, so the model doesn't count the garbled one among them.
             if !turn.malformedToolCallDescriptions.isEmpty {
                 resultBlocks.append(.text(Self.garbledToolCallCorrection(for: turn.malformedToolCallDescriptions)))
@@ -505,7 +544,7 @@ final class AgentTurnRunner {
 
             // Record what was asked and what came back. The results become the
             // last user message, so they are what the model answers next — and
-            // because they carry no image, the screenshot is not resent.
+            // they carry no image unless the model just looked at the screen.
             messages.append(BuddyChatMessage(role: .assistant, blocks: assistantBlocks))
             messages.append(BuddyChatMessage(role: .user, blocks: resultBlocks))
         }

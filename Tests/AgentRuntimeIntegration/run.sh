@@ -58,6 +58,7 @@ swiftc -target arm64-apple-macos26.0 \
   Tests/AgentRuntimeIntegration/ChatGPTSubscriptionProviderTests.swift \
   Tests/AgentRuntimeIntegration/BuddySteeringTests.swift \
   Tests/AgentRuntimeIntegration/GarbledToolCallTests.swift \
+  Tests/AgentRuntimeIntegration/LookAtScreenTests.swift \
   Tests/AgentRuntimeIntegration/BuddyTeamTests.swift \
   Tests/AgentRuntimeIntegration/BuddyMemoryReviewTests.swift \
   Tests/AgentRuntimeIntegration/BuddyFailoverTests.swift \

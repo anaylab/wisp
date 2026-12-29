@@ -290,7 +290,7 @@ struct RoutinesTab: View {
     /// Under the instruction: what it is sent with, and which blanks it asks for.
     private func instructionHint(for instruction: String) -> String {
         let parameters = RoutineParameters.parameters(in: instruction)
-        var hint = "Sent with a screenshot, like a typed question."
+        var hint = "Wisp can look at your screen, like with a typed question."
         if !parameters.isEmpty {
             hint += " Asks for \(RoutineParameters.summary(of: parameters)) each time it runs."
         } else {
