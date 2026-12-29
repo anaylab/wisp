@@ -22,6 +22,7 @@ struct GeneralSettingsPage: View {
     @ObservedObject private var soundPreference = WispSoundPreference.shared
     @ObservedObject private var cursorAppearance = CursorAppearanceStore.shared
     @ObservedObject private var advancedFeatures = WispAdvancedFeaturesPreference.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
 
     var body: some View {
         ScrollView {
@@ -49,12 +50,31 @@ struct GeneralSettingsPage: View {
         DashboardCard(title: "Advanced") {
             SettingRow(
                 title: "Advanced features",
-                detail: "Shows Brain, and buddy delegation, per-buddy models and sharing."
+                detail: buddiesPreference.isHidden
+                    ? "Shows Brain, and gives Routines, History and Connections their own place."
+                    : "Shows Brain, and buddy delegation, per-buddy models and sharing."
             ) {
                 Toggle("Advanced features", isOn: $advancedFeatures.isEnabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .pointerCursor()
+            }
+            Divider()
+            SettingRow(
+                title: "Buddies",
+                detail: buddiesPreference.isHidden
+                    ? "Brings back the Buddies page and faces. Your jobs stay as they are."
+                    : "Turning this off shows what changes before anything does."
+            ) {
+                Toggle("Buddies", isOn: Binding(
+                    get: { !buddiesPreference.isHidden },
+                    set: { isOn in
+                        if isOn { buddiesPreference.setHidden(false) } else { WispWindowRouter.shared.isBuddyReviewPresented = true }
+                    }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .pointerCursor()
             }
         }
     }

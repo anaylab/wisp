@@ -35,14 +35,17 @@ import Foundation
     static let shared = AgentToolRegistry()
     struct Outcome: Sendable {
         let content: String; let isError: Bool; let wasDeclined: Bool
+        var wasHeld = false
         var executedToolInput: JSONValue? = nil
     }
     func definitions(forRequest transcript: String,
-                     isToolPermitted: (String) -> Bool) -> [BuddyToolDefinition] { [] }
-    func invoke(name: String, input: JSONValue) async -> Outcome {
+                     isToolPermitted: (String) -> Bool,
+                     maximumToolCount: Int, alwaysBoostComposioTools: Bool) -> [BuddyToolDefinition] { [] }
+    func invoke(name: String, input: JSONValue, askingWith: ToolPermissionBroker?) async -> Outcome {
         Outcome(content: "", isError: false, wasDeclined: false)
     }
 }
+@MainActor protocol ToolPermissionBroker: AnyObject, Sendable {}
 @MainActor final class ToolConfirmationCoordinator {
     static let shared = ToolConfirmationCoordinator()
     static let confirmationTimeoutSeconds: TimeInterval = 45

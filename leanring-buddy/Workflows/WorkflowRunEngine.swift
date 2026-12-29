@@ -144,7 +144,8 @@ final class WorkflowLiveExecutor: WorkflowStepExecutor {
     }
 
     func runBuddy(node: WorkflowNode, input: String) async throws -> String {
-        guard let buddyID = UUID(uuidString: node.text("buddyID")), BuddyStore.shared.buddy(withID: buddyID) != nil else {
+        guard let buddyID = UUID(uuidString: node.text("buddyID")) ?? buddyWithWispsSettings,
+              BuddyStore.shared.buddy(withID: buddyID) != nil else {
             throw WorkflowStepError(message: "Choose a buddy")
         }
         let task = node.text("task")
@@ -153,6 +154,15 @@ final class WorkflowLiveExecutor: WorkflowStepExecutor {
             prompt: WorkflowPromptBuilder.stepPrompt(task: task, input: input),
             displayText: task.isEmpty ? "Workflow step" : task
         )
+    }
+
+    /// Runs an "Ask Wisp" step nobody chose settings for: a buddy that uses Wisp's own model. Only
+    /// while Buddies are hidden, when there is none to choose by name.
+    private var buddyWithWispsSettings: UUID? {
+        guard WispBuddiesPreference.isHiddenNow else { return nil }
+        return BuddyStore.shared.buddies.first {
+            $0.modelChoice == nil && $0.runtimeKind == .wispLoop && $0.backupModels.isEmpty
+        }?.id
     }
 
     func decide(node: WorkflowNode, input: String) async throws -> Bool {

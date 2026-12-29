@@ -20,11 +20,17 @@
 //  ever in the text field while it is being pasted, and is cleared the moment
 //  the engine accepts it.
 //
+//  `part` shows one job's half of the page inside that job on the Jobs page (while Buddies are
+//  hidden, when Canvas has no icon of its own).
+//
 
 import AppKit
 import SwiftUI
 
 struct JobsTab: View {
+    enum Part { case everything, canvas, checklist }
+    var part: Part = .everything
+
     @ObservedObject private var jobsEngine = JobsEngine.shared
 
     /// The pasted feed link, held only until the engine accepts it.
@@ -39,25 +45,19 @@ struct JobsTab: View {
     private let maximumListedChanges = 6
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                canvasCard
-                planMyDayCard
-                if let latestDiff = jobsEngine.latestDiff {
-                    changesCard(latestDiff)
+        Group {
+            if part == .everything {
+                ScrollView {
+                    cards
+                        .padding(20)
+                        .frame(maxWidth: 720, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .center)
                 }
-                if !jobsEngine.pendingStudyBlocks.isEmpty {
-                    studyBlocksCard
-                }
-                if !jobsEngine.todayChecklist.isEmpty {
-                    checklistCard
-                }
+                .background(WispColor.windowBackground)
+            } else {
+                cards
             }
-            .padding(20)
-            .frame(maxWidth: 720, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .center)
         }
-        .background(WispColor.windowBackground)
         .task {
             // Reminders is the source of truth for ticks, so ticks made in the
             // Reminders app show up the moment this page is opened.
@@ -65,10 +65,28 @@ struct JobsTab: View {
         }
     }
 
+    private var cards: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            if part != .checklist { canvasCard }
+            if part != .canvas { planMyDayCard }
+            if part != .checklist {
+                if let latestDiff = jobsEngine.latestDiff {
+                    changesCard(latestDiff)
+                }
+                if !jobsEngine.pendingStudyBlocks.isEmpty {
+                    studyBlocksCard
+                }
+            }
+            if part != .canvas, !jobsEngine.todayChecklist.isEmpty {
+                checklistCard
+            }
+        }
+    }
+
     // MARK: - Step 1: Canvas
 
     private var canvasCard: some View {
-        DashboardCard(title: "1  Canvas") {
+        DashboardCard(title: part == .everything ? "1  Canvas" : "Canvas") {
             if jobsEngine.hasCanvasFeed {
                 connectedCanvasContent
             } else {
@@ -242,7 +260,7 @@ struct JobsTab: View {
     // MARK: - Step 2: Plan my day
 
     private var planMyDayCard: some View {
-        DashboardCard(title: "2  Plan my day") {
+        DashboardCard(title: part == .everything ? "2  Plan my day" : "Plan my day") {
             VStack(alignment: .leading, spacing: 12) {
                 accessRow(title: "Calendar", state: jobsEngine.calendarAccess, privacyPane: "Privacy_Calendars")
                 accessRow(title: "Reminders", state: jobsEngine.remindersAccess, privacyPane: "Privacy_Reminders")
@@ -267,11 +285,14 @@ struct JobsTab: View {
                 }
 
                 Divider()
-                SettingRow(title: "Daily checklist", detail: "") {
-                    Toggle("Daily checklist", isOn: $jobsEngine.isDailyChecklistEnabled)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .pointerCursor()
+                // Inside its job the job's own switch does this.
+                if part == .everything {
+                    SettingRow(title: "Daily checklist", detail: "") {
+                        Toggle("Daily checklist", isOn: $jobsEngine.isDailyChecklistEnabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .pointerCursor()
+                    }
                 }
                 HStack {
                     Button {

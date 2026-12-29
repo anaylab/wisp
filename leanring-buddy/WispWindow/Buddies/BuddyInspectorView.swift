@@ -25,7 +25,7 @@ enum BuddyInspectorPage: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .identity: return "Look & personality"
-        case .automation: return "Automation"
+        case .automation: return "Jobs"
         case .tools: return "Tools"
         case .memory: return "Memory"
         case .files: return "Files"

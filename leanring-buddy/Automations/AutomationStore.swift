@@ -70,11 +70,11 @@ final class AutomationStore: ObservableObject {
     /// Creation order.
     @Published private(set) var automations: [Automation] = []
 
-    /// Who owns an automation saved without a buddy (the day's Planner or Briefer). Set by the
-    /// live wiring so the store itself knows nothing about `BuddyStore`.
-    var defaultBuddyIDProvider: (@MainActor () -> UUID?)?
+    /// The settings an automation starts with when it is saved with a buddy and none of its own.
+    /// Set by the live wiring so the store itself knows nothing about `BuddyStore`.
+    var buddySettingsProvider: (@MainActor (UUID) -> AutomationJobSettings?)?
 
-    private let fileURL: URL
+    let fileURL: URL
     private let currentDate: () -> Date
     private let calendar: Calendar
     private var loadedFileWasUnreadable = false
@@ -106,9 +106,7 @@ final class AutomationStore: ObservableObject {
     @discardableResult
     func add(_ newAutomation: Automation) -> Automation {
         var automationToAdd = newAutomation
-        if automationToAdd.buddyID == nil {
-            automationToAdd.buddyID = defaultBuddyIDProvider?()
-        }
+        automationToAdd.settings = automationToAdd.settings ?? buddySettings(for: automationToAdd)
         if let shortcutDigit = automationToAdd.shortcutDigit, isShortcutDigitTaken(shortcutDigit, byAnotherThan: automationToAdd.id) {
             // Digits are informational for migrated routines; two automations never both claim one.
             automationToAdd.shortcutDigit = nil
@@ -123,9 +121,9 @@ final class AutomationStore: ObservableObject {
         guard let index = automations.firstIndex(where: { $0.id == updatedAutomation.id }) else { return }
         let previousAutomation = automations[index]
         var automationToStore = updatedAutomation
-        if automationToStore.buddyID == nil {
-            automationToStore.buddyID = previousAutomation.buddyID ?? defaultBuddyIDProvider?()
-        }
+        automationToStore.settings = automationToStore.settings
+            ?? previousAutomation.settings
+            ?? buddySettings(for: automationToStore)
         // A changed schedule starts counting from now, so slots from before the edit are not "missed".
         if automationToStore.trigger != previousAutomation.trigger {
             automationToStore.scheduleBaselineAt = currentDate()
@@ -133,6 +131,19 @@ final class AutomationStore: ObservableObject {
         automationToStore.nextRunAt = computedNextRunDate(for: automationToStore)
         automations[index] = automationToStore
         save()
+    }
+
+    /// Gives several automations their own settings in one save (the one-time copy from buddies).
+    func setSettings(_ settingsByAutomationID: [UUID: AutomationJobSettings]) {
+        guard !settingsByAutomationID.isEmpty else { return }
+        for index in automations.indices {
+            if let settings = settingsByAutomationID[automations[index].id] { automations[index].settings = settings }
+        }
+        save()
+    }
+
+    private func buddySettings(for automation: Automation) -> AutomationJobSettings? {
+        automation.buddyID.flatMap { buddySettingsProvider?($0) }
     }
 
     func delete(automationID: UUID) {

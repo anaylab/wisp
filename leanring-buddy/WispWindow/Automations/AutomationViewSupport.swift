@@ -215,7 +215,13 @@ enum AutomationDraftSaving {
             store.update(automation)
             return store.automation(withID: automation.id) ?? automation
         }
-        return store.add(automation)
+        let addedAutomation = store.add(automation)
+        // JobsEngine keeps the switch for its two jobs, and it may be off (deleting the job turns
+        // it off), which would pause this one at the next tick.
+        if addedAutomation.isDrivenByJobsEngine {
+            AutomationEngine.shared.setPaused(!addedAutomation.isEnabled, forAutomationID: addedAutomation.id)
+        }
+        return addedAutomation
     }
 
     /// An empty draft for "New". The trigger starts highlighted because it is the part the
@@ -234,15 +240,21 @@ enum AutomationDraftSaving {
         )
     }
 
-    /// A template's suggested starter buddy, but only if that buddy exists (the user may have
-    /// deleted it), so the draft never names a buddy that is gone.
-    static func suggestedBuddyID(for template: AutomationTemplate) -> UUID? {
-        let starterBuddyID = StarterBuddyDefinition.definition(for: template.suggestedStarterBuddy).id
-        return BuddyStore.shared.buddy(withID: starterBuddyID) != nil ? starterBuddyID : nil
-    }
-
     static func draft(for template: AutomationTemplate) -> AutomationDraft {
-        AutomationDraft(template: template, buddyID: suggestedBuddyID(for: template))
+        AutomationDraft(template: template, buddyID: nil)
+    }
+}
+
+extension AutomationDraft {
+    /// For a new job while Buddies are hidden: Wisp's own, with somewhere for its answer to go.
+    var withoutBuddy: AutomationDraft {
+        var draft = self
+        draft.buddyID = nil
+        draft.uncertainFields.remove(.buddy)
+        draft.notes[.buddy] = nil
+        draft.outputs.removeAll { $0 == .buddyThreadMessage }
+        if draft.outputs.isEmpty { draft.outputs = [.notchCard] }
+        return draft
     }
 }
 

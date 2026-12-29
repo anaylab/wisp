@@ -21,6 +21,10 @@
 //  wants the window open at a particular page — the notch's gear, the menu bar
 //  menu, Today's "Review" button — calls `WispWindowNavigator.open(_:)`.
 //
+//  With Buddies hidden (`WispBuddiesPreference`) the Buddies section becomes Jobs (Jobs and
+//  Workflows), Study is a section of its own, the Canvas setup moves to Connections and History
+//  gains Past buddy chats. A request for the Buddies page lands on Today.
+//
 
 import Combine
 import SwiftUI
@@ -40,6 +44,8 @@ enum WispSection: String, CaseIterable, Identifiable {
     case mail
     case meetings
     case buddies
+    /// Its own section only while Buddies are hidden; otherwise a page of theirs.
+    case study
     case brain
     case routines
     case history
@@ -54,7 +60,8 @@ enum WispSection: String, CaseIterable, Identifiable {
         case .chat: return "Chat"
         case .mail: return "Inbox"
         case .meetings: return "Meetings"
-        case .buddies: return "Buddies"
+        case .buddies: return WispBuddiesPreference.isHiddenNow ? "Jobs" : "Buddies"
+        case .study: return "Study"
         case .brain: return "Brain"
         case .routines: return "Routines"
         case .history: return "History"
@@ -69,7 +76,8 @@ enum WispSection: String, CaseIterable, Identifiable {
         case .chat: return "bubble.left.and.bubble.right"
         case .mail: return "envelope"
         case .meetings: return "waveform"
-        case .buddies: return "person.2"
+        case .buddies: return WispBuddiesPreference.isHiddenNow ? "bolt" : "person.2"
+        case .study: return "hourglass"
         case .brain: return "brain"
         case .routines: return "bolt"
         case .history: return "clock.arrow.circlepath"
@@ -90,6 +98,7 @@ enum WispSection: String, CaseIterable, Identifiable {
         // The messenger, the automations buddies own, and the Canvas setup that
         // used to be the Jobs section (the Planner buddy's feeds).
         case .buddies: return [.buddies, .automations, .workflows, .canvas, .study]
+        case .study: return [.study]
         // What Wisp knows, how it got there, and how to steer it. The old
         // History → Memory page (memory.md facts + conversation history) folded
         // into Brain: the user's page is Pages → Me, history lives in Settings.
@@ -109,17 +118,22 @@ enum WispSection: String, CaseIterable, Identifiable {
     ]
 
     /// The bar's contents. Advanced off: Today, Chat, Buddies, Settings.
-    static func visibleSections(advancedEnabled: Bool) -> [WispSection] {
-        advancedEnabled ? allCases : [.home, .chat, .mail, .meetings, .buddies, .settings]
+    static func visibleSections(advancedEnabled: Bool, buddiesHidden: Bool = WispBuddiesPreference.isHiddenNow) -> [WispSection] {
+        let sections: [WispSection] = advancedEnabled ? allCases : [.home, .chat, .mail, .meetings, .buddies, .study, .settings]
+        return buddiesHidden ? sections : sections.filter { $0 != .study }
     }
 
     /// The pages shown in the section's strip. Settings gains the folded pages
     /// (after its own) while Advanced is off.
-    func pages(advancedEnabled: Bool) -> [WispPage] {
-        if self == .settings && !advancedEnabled {
-            return pages + Self.pagesFoldedIntoSettingsWhenAdvancedIsOff
+    func pages(advancedEnabled: Bool, buddiesHidden: Bool = WispBuddiesPreference.isHiddenNow) -> [WispPage] {
+        switch self {
+        case .buddies where buddiesHidden: return [.automations, .workflows]
+        case .connections where buddiesHidden: return pages + [.canvas]
+        case .history where buddiesHidden: return pages + [.pastBuddyChats]
+        case .settings where !advancedEnabled:
+            return pages + Self.pagesFoldedIntoSettingsWhenAdvancedIsOff + (buddiesHidden ? [.canvas, .pastBuddyChats] : [])
+        default: return pages
         }
-        return pages
     }
 }
 
@@ -139,6 +153,8 @@ enum WispPage: String, CaseIterable, Identifiable {
     case canvas
     /// Pomodoro-style focus timer that holds distractions back.
     case study
+    /// Chats with buddies, read-only. Reachable only while Buddies are hidden.
+    case pastBuddyChats
     case routines
     case brainPages
     case brainGraph
@@ -165,14 +181,13 @@ enum WispPage: String, CaseIterable, Identifiable {
         WispSection.allCases.first { $0.pages.contains(self) } ?? .home
     }
 
-    /// The section the bar highlights for this page. Differs from `section`
-    /// only while Advanced is off, when Routines, History and Connections pages
-    /// live under Settings.
-    func visibleSection(advancedEnabled: Bool) -> WispSection {
-        if !advancedEnabled && WispSection.pagesFoldedIntoSettingsWhenAdvancedIsOff.contains(self) {
-            return .settings
-        }
-        return section
+    /// The section the bar highlights for this page: the one that lists it now. Differs from
+    /// `section` while Advanced is off (Routines, History and Connections pages live under
+    /// Settings) and while Buddies are hidden.
+    func visibleSection(advancedEnabled: Bool, buddiesHidden: Bool = WispBuddiesPreference.isHiddenNow) -> WispSection {
+        WispSection.visibleSections(advancedEnabled: advancedEnabled, buddiesHidden: buddiesHidden).first {
+            $0.pages(advancedEnabled: advancedEnabled, buddiesHidden: buddiesHidden).contains(self)
+        } ?? section
     }
 
     /// Only the Brain pages have no home while Advanced is off; buddies are
@@ -194,10 +209,11 @@ enum WispPage: String, CaseIterable, Identifiable {
         case .mail: return "Inbox"
         case .meetings: return "Meetings"
         case .buddies: return "Buddies"
-        case .automations: return "Automations"
+        case .automations: return "Jobs"
         case .workflows: return "Workflows"
         case .canvas: return "Canvas"
         case .study: return "Study"
+        case .pastBuddyChats: return "Past buddy chats"
         case .routines: return "Routines"
         case .brainPages: return "Pages"
         case .brainGraph: return "Graph"
@@ -224,7 +240,7 @@ enum WispPage: String, CaseIterable, Identifiable {
 final class WispWindowRouter: ObservableObject {
     static let shared = WispWindowRouter()
 
-    @Published private(set) var selectedPage: WispPage = .buddies
+    @Published private(set) var selectedPage: WispPage = WispBuddiesPreference.isHiddenNow ? .home : .buddies
 
     /// A buddy another page asked the Buddies page to show (Today's Buddies
     /// tile). The Buddies page takes it and clears it.
@@ -258,6 +274,8 @@ final class WispWindowRouter: ObservableObject {
     @Published var pendingAutomationDraft: AutomationDraft?
     /// Asks the window to show the first-run setup over Today.
     @Published var isFirstRunSetupRequested = false
+    /// Asks the window to show the review that comes before hiding Buddies.
+    @Published var isBuddyReviewPresented = false
 
     func presentAutomationDraft(_ draft: AutomationDraft) {
         pendingAutomationDraft = draft
@@ -289,7 +307,11 @@ final class WispWindowRouter: ObservableObject {
     /// Where a request for `requested` actually lands: Brain pages
     /// fall back to Settings while Advanced is off. Everything else, including
     /// the pages folded into Settings, is reachable and returned as asked.
-    func resolvedPage(_ requested: WispPage, advancedEnabled: Bool) -> WispPage {
+    func resolvedPage(
+        _ requested: WispPage, advancedEnabled: Bool, buddiesHidden: Bool = WispBuddiesPreference.isHiddenNow
+    ) -> WispPage {
+        if buddiesHidden && requested == .buddies { return .home }
+        if !buddiesHidden && requested == .pastBuddyChats { return .buddies }
         if !advancedEnabled && requested.isHiddenWhenAdvancedIsOff {
             return .general
         }
@@ -306,9 +328,9 @@ final class WispWindowRouter: ObservableObject {
         select(lastPageBySection[section] ?? section.pages(advancedEnabled: advancedEnabled)[0])
     }
 
-    /// Called when the Advanced switch moves, so a page that just became hidden
+    /// Called when the Advanced or Buddies switch moves, so a page that just became hidden
     /// is not left on screen.
-    func reconcileWithAdvancedSetting() {
+    func reconcileWithVisibleSections() {
         select(selectedPage)
     }
 }

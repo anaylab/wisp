@@ -278,7 +278,7 @@ struct WorkflowCanvasView: View {
     @ViewBuilder
     private func addMenuItems(at screen: WorkflowPoint?) -> some View {
         ForEach(WorkflowNodeKind.stepKinds) { kind in
-            Button(kind.title, systemImage: kind.symbolName) { model.addNode(kind) }
+            Button(kind.shownTitle, systemImage: kind.shownSymbolName) { model.addNode(kind) }
         }
         Divider()
         Button(WorkflowNodeKind.note.title, systemImage: WorkflowNodeKind.note.symbolName) { model.addNode(.note) }

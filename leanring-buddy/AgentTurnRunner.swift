@@ -397,19 +397,20 @@ final class AgentTurnRunner {
                 executedToolCalls.append(ShortcutRecordedToolCall(
                     toolName: call.name,
                     toolInput: outcome.executedToolInput ?? call.input,
-                    succeeded: !outcome.isError && !outcome.wasDeclined
+                    succeeded: !outcome.isError && !outcome.wasDeclined && !outcome.wasHeld
                 ))
 
-                if outcome.wasDeclined {
-                    let declinedStep = AgentStepRecord(
+                if outcome.wasDeclined || outcome.wasHeld {
+                    let notRunStep = AgentStepRecord(
                         kind: .tool(name: call.name),
-                        summary: "Not run — you didn't approve it",
-                        detail: call.input.compactDescription,
+                        summary: outcome.wasHeld ? "Saved for your OK" : "Not run — you didn't approve it",
+                        // A held call's words are deleted once it is resolved; History would keep them.
+                        detail: outcome.wasHeld ? nil : call.input.compactDescription,
                         startedAt: toolStartedAt,
                         durationSeconds: Date().timeIntervalSince(toolStartedAt)
                     )
-                    steps.append(declinedStep)
-                    onStep(declinedStep)
+                    steps.append(notRunStep)
+                    onStep(notRunStep)
 
                     resultBlocks.append(
                         .toolResult(toolUseID: call.id, toolName: call.name,
@@ -505,7 +506,7 @@ final class AgentTurnRunner {
                 if let runTool = runToolkit.additionalTool(named: name) {
                     return AgentToolRegistry.Outcome(content: await runTool.run(input), isError: false, wasDeclined: false)
                 }
-                return await registry.invoke(name: name, input: input)
+                return await registry.invoke(name: name, input: input, askingWith: runToolkit.permissionBroker)
             }
             group.addTask { @MainActor in
                 try? await Task.sleep(nanoseconds: UInt64(Self.timeoutSeconds(forToolNamed: name) * 1_000_000_000))

@@ -16,6 +16,7 @@ struct AutomationRunHistoryView: View {
     @ObservedObject private var automationStore = AutomationStore.shared
     @ObservedObject private var runHistoryStore = AutomationRunHistoryStore.shared
     @ObservedObject private var automationEngine = AutomationEngine.shared
+    @ObservedObject private var heldActionStore = HeldActionStore.shared
 
     @State private var testResult: AutomationTestResult?
     @State private var isTesting = false
@@ -33,10 +34,11 @@ struct AutomationRunHistoryView: View {
                     testResultBlock(testResult)
                 }
                 lastResultBlock
+                answeredApprovals
                 recordsList
             }
         } else {
-            Text("This automation is gone.")
+            Text("This job is gone.")
                 .font(WispFont.callout)
                 .foregroundStyle(WispColor.textSecondary)
         }
@@ -177,11 +179,44 @@ struct AutomationRunHistoryView: View {
                         .foregroundStyle(latestRecord.outcome?.needsAttention == true ? WispColor.warningText : WispColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                // That run's words may still say it is waiting for you.
+                if let answer = heldActionStore.results(ofAutomationWithID: automationID).max(by: { $0.resolvedAt < $1.resolvedAt }),
+                   answer.resolvedAt >= latestRecord.finishedAt ?? latestRecord.startedAt,
+                   heldActionStore.actions(ofAutomationWithID: automationID).isEmpty {
+                    Text("Since then: \(AutomationDisplayText.answeredApprovalLine(answer))")
+                        .font(WispFont.callout)
+                        .foregroundStyle(answer.needsLook ? WispColor.warningText : WispColor.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+        } else if let lastRunAt = automationStore.automation(withID: automationID)?.lastRunAt {
+            Text("Last run \(AutomationDisplayText.midSentence(AutomationDisplayText.agoText(lastRunAt))). Results are kept for 30 days.")
+                .font(WispFont.callout)
+                .foregroundStyle(WispColor.textSecondary)
         } else {
             Text("It hasn't run yet.")
                 .font(WispFont.callout)
                 .foregroundStyle(WispColor.textSecondary)
+        }
+    }
+
+    // MARK: - Answered approvals
+
+    @ViewBuilder
+    private var answeredApprovals: some View {
+        let results = heldActionStore.results(ofAutomationWithID: automationID).prefix(maximumVisibleRecords)
+        if !results.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Your approvals")
+                    .font(WispFont.caption)
+                    .foregroundStyle(WispColor.textTertiary)
+                ForEach(results) { result in
+                    Text("\(AutomationDisplayText.heldActionTitle(toolName: result.toolName)) · \(AutomationDisplayText.heldActionResultText(result)) · \(AutomationDisplayText.agoText(result.resolvedAt))")
+                        .font(WispFont.callout)
+                        .foregroundStyle(result.needsLook ? WispColor.warningText : WispColor.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 

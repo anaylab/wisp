@@ -69,7 +69,7 @@ struct RoutinesTab: View {
             }
             .buttonStyle(WispPillButtonStyle(isProminent: false))
             .pointerCursor()
-            .nativeTooltip("Add routines (and buddies) someone shared as a .wisp file")
+            .nativeTooltip("Add routines (and \(WispBuddiesPreference.isHiddenNow ? "jobs" : "buddies")) someone shared as a .wisp file")
 
             ScrollView {
                 VStack(spacing: 2) {

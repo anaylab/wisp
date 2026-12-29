@@ -40,7 +40,7 @@ import Combine
 /// spoken-confirmation UI, which is what makes the boundary testable without a
 /// microphone, a user, or a running app.
 @MainActor
-protocol ToolPermissionBroker: AnyObject {
+protocol ToolPermissionBroker: AnyObject, Sendable {
     func requestApproval(toolName: String, argumentSummary: String) async -> ToolConfirmationCoordinator.Decision
 
     /// Asks with the call's structured arguments rather than a one-line summary,
@@ -54,9 +54,15 @@ protocol ToolPermissionBroker: AnyObject {
     /// one that asks this way and then runs the original would show the user
     /// an edit that never happens.
     func requestApprovalAllowingEdits(toolName: String, toolInput: JSONValue) async -> ToolApprovalOutcome
+
+    /// What the model is told when a call couldn't be prepared, so nothing was asked. A broker for
+    /// a cloud run can keep back details read from this Mac (which contacts match a name).
+    func resultText(forUnpreparedCall preparationText: String) -> String
 }
 
 extension ToolPermissionBroker {
+    func resultText(forUnpreparedCall preparationText: String) -> String { preparationText }
+
     /// A broker that only understands summaries — a test stub, say — still
     /// works: it is asked with the compact JSON, exactly as before.
     func requestApproval(toolName: String, toolInput: JSONValue) async -> ToolConfirmationCoordinator.Decision {
@@ -142,6 +148,10 @@ final class ToolConfirmationCoordinator: ObservableObject, ToolPermissionBroker 
     enum Decision: Equatable {
         case approved
         case declined(reason: String)
+        /// Nobody was there, so the exact call was saved for the user (`HoldingToolPermissionBroker`).
+        case held
+        /// Nobody was there and it couldn't be saved either. Not a refusal by the user.
+        case notHeld(reason: String)
 
         var isApproved: Bool {
             if case .approved = self { return true }

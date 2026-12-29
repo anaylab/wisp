@@ -340,6 +340,11 @@ final class BuddyStore: ObservableObject {
         // Only the app's own store seeds; a store a test made on a temporary
         // file stays exactly as it was built.
         if self === Self.shared {
+            // A new install starts without Buddies: there are none to turn into jobs. The
+            // starters are still made below, in case the user brings the page back.
+            if !WispDemoMode.isOn, buddies.isEmpty, !UserDefaults.standard.bool(forKey: Self.startersSeededUserDefaultsKey) {
+                WispBuddiesPreference.shared.setHidden(true)
+            }
             // A demo session keeps its own flags, so its starters don't depend on the real ones.
             ensureStarterBuddies(userDefaults: WispDemoMode.isOn
                 ? (UserDefaults(suiteName: WispDemoMode.demoUserDefaultsSuiteName) ?? .standard)
@@ -380,6 +385,8 @@ final class BuddyStore: ObservableObject {
         // then just fails. Leaving the due date alone means the next minute's check runs it.
         // In demo mode nothing runs on its own; the sample schedules are only for show.
         guard !WispDemoMode.isOn else { return }
+        // Hiding Buddies gave every repeating one a job, which runs it now.
+        guard !WispBuddiesPreference.isHiddenNow else { return }
         let readinessMonitor = SystemReadinessMonitor.shared
         guard readinessMonitor.isSettledAfterWake(now: now) else { return }
         for buddy in buddies {
@@ -816,6 +823,14 @@ final class BuddyStore: ObservableObject {
         }
     }
 
+    /// The user deleted the automation made from this buddy's repeating job. Without this the
+    /// buddy would get its old schedule back at the next launch and run the job again. The
+    /// repeat goes off first, so the job is never due in between.
+    func turnOffScheduleOfDeletedJob(ofBuddyWithID buddyID: UUID) {
+        updateSchedule(ofBuddyWithID: buddyID, to: .once)
+        buddyIDsWhoseSchedulesAreOwnedByAutomations.remove(buddyID)
+    }
+
     /// The user has the thread open: everything finished so far is seen.
     /// Writes only when something changes, since this runs on every finish.
     func markRead(buddyWithID buddyID: UUID, in taskRegistry: AgentTaskRegistry = .shared) {
@@ -1006,6 +1021,7 @@ final class BuddyStore: ObservableObject {
     }
 
     func deleteBuddy(withID buddyID: UUID) {
+        willDeleteBuddy?()
         messageQueue.removeAll(forBuddyWithID: buddyID)
         saveMessageQueue()
         stopRun(ofBuddyWithID: buddyID)
@@ -1024,6 +1040,10 @@ final class BuddyStore: ObservableObject {
         buddies.removeAll { $0.id == buddyID }
         saveBuddies()
     }
+
+    /// Runs before a buddy and its notes are deleted: the live wiring makes sure every job has its
+    /// own copy of the settings first.
+    var willDeleteBuddy: (() -> Void)?
 
     fileprivate func insertBuddyAtFront(_ buddy: WispBuddy) {
         buddies.insert(buddy, at: 0)
@@ -1163,6 +1183,7 @@ extension BuddyStore {
     /// The buddy who greets the user today: stable all day, different tomorrow,
     /// the Briefer favoured. Nil with no buddies.
     func dayBuddy(on date: Date, calendar: Calendar = .current) -> WispBuddy? {
+        guard !WispBuddiesPreference.isHiddenNow else { return nil }
         let dayBuddyID = BuddyGreetingPolicy.dayBuddyID(
             candidateBuddyIDs: buddies.map(\.id),
             preferredBuddyID: StarterBuddyDefinition.brieferBuddyID,

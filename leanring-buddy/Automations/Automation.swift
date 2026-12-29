@@ -18,8 +18,7 @@ import Foundation
 nonisolated struct Automation: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     var name: String
-    /// The owning buddy. Nil only transiently (a draft before a buddy is chosen); the store
-    /// assigns the day's Planner/Briefer when saving without one.
+    /// The buddy whose voice it answers in and whose chat it can file into. Nil = plain Wisp.
     var buddyID: UUID?
     var trigger: AutomationTrigger
     var source: AutomationSource
@@ -55,6 +54,13 @@ nonisolated struct Automation: Codable, Identifiable, Equatable, Sendable {
     /// failures in a row), shown on its row until the user resumes it; nil when it is running
     /// or the user paused it.
     var pausedReason: String?
+    /// The automation's own model and tool limits. Nil only for one saved before it had any: then
+    /// its buddy's apply, then Wisp's (`AutomationSettingsResolver`).
+    var settings: AutomationJobSettings?
+    /// The cloud provider (`BuddyChatProviderKind` raw value) the user agreed may read this
+    /// automation's private source and notes. Any other provider has to ask again.
+    /// `acknowledgedSourceLeavesMac` is the older yes/no, kept for older versions of Wisp only.
+    var acknowledgedProvider: String?
 
     static let currentSchemaVersion = 1
 
@@ -78,7 +84,9 @@ nonisolated struct Automation: Codable, Identifiable, Equatable, Sendable {
         schemaVersion: Int = Automation.currentSchemaVersion,
         scheduleBaselineAt: Date? = nil,
         acknowledgedSourceLeavesMac: Bool? = nil,
-        pausedReason: String? = nil
+        pausedReason: String? = nil,
+        settings: AutomationJobSettings? = nil,
+        acknowledgedProvider: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -100,6 +108,8 @@ nonisolated struct Automation: Codable, Identifiable, Equatable, Sendable {
         self.scheduleBaselineAt = scheduleBaselineAt
         self.acknowledgedSourceLeavesMac = acknowledgedSourceLeavesMac
         self.pausedReason = pausedReason
+        self.settings = settings
+        self.acknowledgedProvider = acknowledgedProvider
     }
 
     /// Whether this automation is a view onto JobsEngine's own timers (Canvas sync, morning
@@ -179,6 +189,49 @@ nonisolated struct Automation: Codable, Identifiable, Equatable, Sendable {
         case .syncCanvas, .buildDailyChecklist, .replayLearnedShortcut:
             return false
         }
+    }
+}
+
+/// What an automation runs with, owned by the automation so that changing or deleting a buddy
+/// can't change it. Present = complete: a nil field inside means "same as Wisp" or "no limit", not
+/// "ask the buddy". Plain values, because this file is Foundation only and because one entry that
+/// fails to decode would make the whole automations file unreadable.
+nonisolated struct AutomationJobSettings: Codable, Equatable, Sendable {
+    /// `BuddyModelChoice` as raw values. A provider this version doesn't know is kept as it is and
+    /// refused at run time, never swapped for another.
+    struct Model: Codable, Equatable, Sendable {
+        var providerKind: String
+        var claudeModel: String?
+    }
+
+    /// `BuddyToolAccess` as plain values.
+    struct ToolLimits: Codable, Equatable, Sendable {
+        var allowedGroupIDs: [String]
+        /// Nil = every connected app.
+        var allowedAppSlugs: [String]?
+    }
+
+    /// Nil = same model as Wisp.
+    var model: Model?
+    /// Nil = no extra limit.
+    var toolLimits: ToolLimits?
+    /// What a run may do beyond reading. Read it with `AutomationSettingsResolver.approvalLevel(of:)`.
+    var approvalLevel: AutomationApprovalLevel?
+    /// The exact kinds of action `.allowListed` may run. Saved only: nothing runs unasked yet, so
+    /// `.allowListed` acts as `.askMe`. Nil = none.
+    var allowedActions: [String]?
+    /// The buddy whose attached files the job may read, picked when Buddies were hidden
+    /// (`BuddyToJobRunner`). Nil = none.
+    var filesBuddyID: UUID?
+}
+
+nonisolated enum AutomationApprovalLevel: String, Codable, Sendable {
+    case readOnly, askMe, allowListed
+
+    /// A level this version doesn't know is the strictest one, never something looser.
+    init(from decoder: Decoder) throws {
+        let rawValue = try? decoder.singleValueContainer().decode(String.self)
+        self = rawValue.flatMap(AutomationApprovalLevel.init(rawValue:)) ?? .readOnly
     }
 }
 
@@ -332,5 +385,18 @@ nonisolated enum AutomationCloudPrivacy {
         if source.isSensitiveForCloudModels { return true }
         if case .event = trigger { return true }
         return AutomationInstructionBlanks.usesClipboard(in: instruction)
+    }
+
+    /// Whether the user agreed to this automation's private data going to this provider. An
+    /// unknown provider is never agreed to.
+    static func isAcknowledged(_ acknowledgedProvider: String?, forProviderID providerID: String?) -> Bool {
+        providerID != nil && acknowledgedProvider == providerID
+    }
+
+    /// Whether an earlier answer may be put in front of this run's model: always on this Mac,
+    /// otherwise only if the same provider wrote it. An answer can hold anything a local run read.
+    static func mayReuseResult(writtenBy resultProviderID: String?, sendsDataOffThisMachine: Bool, providerID: String?) -> Bool {
+        guard sendsDataOffThisMachine else { return true }
+        return providerID != nil && resultProviderID == providerID
     }
 }

@@ -22,7 +22,7 @@ struct WorkflowToolbar: View {
             divider
             Menu {
                 ForEach(WorkflowNodeKind.stepKinds) { kind in
-                    Button(kind.title, systemImage: kind.symbolName) { model.addNode(kind) }
+                    Button(kind.shownTitle, systemImage: kind.shownSymbolName) { model.addNode(kind) }
                 }
             } label: {
                 Label("Add node", systemImage: "plus")

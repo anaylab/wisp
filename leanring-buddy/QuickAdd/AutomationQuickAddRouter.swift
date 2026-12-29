@@ -15,7 +15,7 @@ import Foundation
 enum AutomationQuickAddRouter {
     /// Returns true when the turn was consumed by opening the draft card.
     static func route(_ transcript: String, buddyStore: BuddyStore, now: Date) -> Bool {
-        let buddyReferences = buddyStore.buddies.map { buddy in
+        let buddyReferences = buddyStore.shownBuddies.map { buddy in
             AutomationBuddyReference(id: buddy.id, name: buddy.name, specialty: buddy.specialty)
         }
         let decision = AutomationQuickAddPlanner.decide(

@@ -34,8 +34,10 @@ struct HomeTab: View {
     @ObservedObject private var brainStore = BrainStore.shared
     @ObservedObject private var brainIngestQueue = BrainIngestQueue.shared
     @ObservedObject private var buddyStore = BuddyStore.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
     @ObservedObject private var jobsEngine = JobsEngine.shared
     @ObservedObject private var automationEngine = AutomationEngine.shared
+    @ObservedObject private var heldActionStore = HeldActionStore.shared
     @ObservedObject private var advancedFeatures = WispAdvancedFeaturesPreference.shared
     @ObservedObject private var finishedWorkInbox = FinishedWorkInbox.shared
     @ObservedObject private var mailInboxEngine = MailInboxEngine.shared
@@ -125,8 +127,9 @@ struct HomeTab: View {
             runningNowTile.wispEntrance(order: 2)
 
             HStack(alignment: .top, spacing: tileSpacing) {
-                // Buddies are first-class; only the Brain tile waits for Advanced.
-                buddiesTile.frame(minWidth: 200)
+                if !buddiesPreference.isHidden {
+                    buddiesTile.frame(minWidth: 200)
+                }
                 automationNextRunsTile.frame(minWidth: 200)
                 upNextTile.frame(minWidth: 180)
                 if advancedFeatures.isEnabled {
@@ -155,7 +158,9 @@ struct HomeTab: View {
             needsYouStrip.wispEntrance(order: 2)
             runningNowTile.wispEntrance(order: 2)
             todayTile(fillsRowHeight: false).wispEntrance(order: 3)
-            buddiesTile.wispEntrance(order: 3)
+            if !buddiesPreference.isHidden {
+                buddiesTile.wispEntrance(order: 3)
+            }
             automationNextRunsTile.wispEntrance(order: 4)
             upNextTile.wispEntrance(order: 4)
             routinesTile.wispEntrance(order: 4)
@@ -176,7 +181,7 @@ struct HomeTab: View {
 
     // MARK: - Checklist
 
-    /// Today's checklist from the Jobs engine (set up under Buddies → Canvas): Canvas due dates and calendar
+    /// Today's checklist from the Jobs engine (set up on the Canvas page): Canvas due dates and calendar
     /// events, tickable here and in the notch, with Reminders as the source of
     /// truth. Without one, a single pill leads to Canvas setup.
     private var checklistTile: some View {
@@ -637,7 +642,7 @@ struct HomeTab: View {
 
     // MARK: - Today
 
-    /// Today's interactive answers, buddy runs and brain changes, plus a bar
+    /// Today's interactive answers, buddy and job runs and brain changes, plus a bar
     /// per hour for the last twelve hours of everything Wisp ran.
     /// `fillsRowHeight`: beside the hero the tile is as tall as the hero, so the
     /// bars sit at its bottom; on its own it keeps its natural height.
@@ -645,7 +650,9 @@ struct HomeTab: View {
         let startOfToday = Calendar.current.startOfDay(for: Date())
         let recordsToday = taskRegistry.records.filter { $0.startedAt >= startOfToday }
         let answersTodayCount = recordsToday.filter { $0.kind == .interactive && $0.status == .succeeded }.count
-        let buddyRunsTodayCount = recordsToday.filter { $0.title.hasPrefix("Buddy · ") }.count
+        let jobRunsTodayCount = recordsToday.filter {
+            $0.title.hasPrefix(AgentTaskRecord.buddyRunTitlePrefix) || $0.title.hasPrefix(AgentTaskRecord.jobRunTitlePrefix)
+        }.count
         let brainChangesTodayCount = brainStore.changeRecords.filter { !$0.isUndone && $0.date >= startOfToday }.count
 
         return WispBentoTile(
@@ -657,7 +664,7 @@ struct HomeTab: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 14) {
                     WispBentoStat(value: answersTodayCount, caption: "answers")
-                    WispBentoStat(value: buddyRunsTodayCount, caption: "buddy runs")
+                    WispBentoStat(value: jobRunsTodayCount, caption: buddiesPreference.isHidden ? "job runs" : "buddy runs")
                     WispBentoStat(value: brainChangesTodayCount, caption: "learned")
                 }
                 if fillsRowHeight {
@@ -708,6 +715,10 @@ struct HomeTab: View {
         /// Set for an automation's failure or approval request, so dismissing
         /// the card also tells the engine and it stays gone.
         var automationAttentionItemID: UUID? = nil
+        /// An action a job saved for the user; drawn as its own card with Allow and No.
+        var heldAction: HeldAction? = nil
+        /// An action the user allowed that didn't happen.
+        var heldActionResultID: UUID? = nil
         /// Where it sorts in the inbox: approvals first, finished results last.
         var kind: WispInboxKind = .system
         var occurredAt: Date = .distantPast
@@ -762,6 +773,37 @@ struct HomeTab: View {
                 action: nil,
                 kind: .approval,
                 occurredAt: Date()
+            ))
+        }
+
+        for heldAction in heldActionStore.actions {
+            alerts.append(NeedsYouAlert(
+                id: "held-\(heldAction.id.uuidString)",
+                symbolName: "hand.raised",
+                title: AutomationDisplayText.heldActionTitle(toolName: heldAction.toolName),
+                detail: "",
+                actionTitle: nil,
+                action: nil,
+                heldAction: heldAction,
+                kind: .approval,
+                occurredAt: heldAction.createdAt
+            ))
+        }
+
+        for result in heldActionStore.results where result.needsLook {
+            alerts.append(NeedsYouAlert(
+                id: "held-result-\(result.id.uuidString)",
+                symbolName: "exclamationmark.triangle",
+                title: AutomationDisplayText.heldActionTitle(toolName: result.toolName),
+                detail: AutomationDisplayText.heldActionResultText(result),
+                actionTitle: "Open",
+                action: {
+                    WispWindowRouter.shared.automationIDToOpen = result.automationID
+                    onSelectPage(.automations)
+                },
+                heldActionResultID: result.id,
+                kind: .failure,
+                occurredAt: result.resolvedAt
             ))
         }
 
@@ -875,7 +917,13 @@ struct HomeTab: View {
                     spacing: tileSpacing
                 ) {
                     ForEach(shownAlerts) { alert in
-                        needsYouCard(alert)
+                        Group {
+                            if let heldAction = alert.heldAction {
+                                HeldActionCard(heldAction: heldAction, showsJobName: true)
+                            } else {
+                                needsYouCard(alert)
+                            }
+                        }
                             .transition(.scale(scale: 0.96).combined(with: .opacity))
                     }
                 }
@@ -920,6 +968,9 @@ struct HomeTab: View {
                 withAnimation(WispMotion.island) { _ = dismissedAlertIDs.insert(alert.id) }
                 if let automationAttentionItemID = alert.automationAttentionItemID {
                     automationEngine.dismissAttentionItem(id: automationAttentionItemID)
+                }
+                if let heldActionResultID = alert.heldActionResultID {
+                    heldActionStore.markSeen(resultID: heldActionResultID)
                 }
             } label: {
                 Image(systemName: "xmark")

@@ -1161,7 +1161,7 @@ final class CompanionManager: ObservableObject {
             RadialMenuItem(id: "askAboutPart", title: "Ask about a part", symbolName: "viewfinder") { [weak self] in
                 self?.beginAskAboutRegion()
             },
-            RadialMenuItem(id: "newAutomation", title: "New automation", symbolName: "bolt.fill") {
+            RadialMenuItem(id: "newAutomation", title: "New job", symbolName: "bolt.fill") {
                 WispWindowRouter.shared.presentNewAutomation()
                 WispWindowNavigator.open(.automations)
             },
@@ -3402,17 +3402,42 @@ final class CompanionManager: ObservableObject {
     // nothing it does can lean on session auto-approve; a person pressing Run now gets the
     // buddy's normal toolkit and the normal confirmation floor.
 
-    /// Whether this automation's model leaves the Mac (a cloud buddy, or Wisp set to a cloud provider).
-    func automationRunSendsDataOffThisMachine(buddy: WispBuddy?) -> Bool {
-        automationModelProvider(for: buddy).deployment.sendsDataOffThisMachine
+    /// Whether this automation's model leaves the Mac (its own cloud model, or Wisp's).
+    func automationRunSendsDataOffThisMachine(settings: ResolvedAutomationSettings) -> Bool {
+        automationModelProvider(for: settings).deployment.sendsDataOffThisMachine
     }
 
-    private func automationModelProvider(for buddy: WispBuddy?) -> any ModelProvider {
-        buddy?.modelChoice.map(ModelProviderFactory.make) ?? selectedModelProvider
+    private func automationModelProvider(for settings: ResolvedAutomationSettings) -> any ModelProvider {
+        settings.modelChoice.map(ModelProviderFactory.make) ?? selectedModelProvider
     }
 
-    private func automationSystemPrompt(for buddy: WispBuddy?, continuesBuddyThread: Bool) -> String {
-        guard let buddy else { return Self.companionVoiceResponseSystemPrompt }
+    /// The buddy whose notes, files and chat the run may use: none when the job's model belongs to
+    /// another provider than the buddy's (`AutomationSettingsResolver.sharesProvider`).
+    private func buddyWhoseDataTheRunMayUse(_ buddy: WispBuddy?, settings: ResolvedAutomationSettings) -> WispBuddy? {
+        let sharesProvider = AutomationSettingsResolver.sharesProvider(
+            settings: settings, buddy: buddy, wispProvider: BuddyChatProviderSelection.current
+        )
+        return sharesProvider ? buddy : nil
+    }
+
+    /// The buddy whose files the job was given, unless they would go to a cloud provider the user
+    /// hasn't allowed for this job (the same rule as its notes).
+    private func filesBuddyID(for automation: Automation, settings: ResolvedAutomationSettings) -> UUID? {
+        let cloudProvider = settings.cloudProvider(wispProvider: BuddyChatProviderSelection.current)
+        guard cloudProvider == nil
+            || AutomationCloudPrivacy.isAcknowledged(automation.acknowledgedProvider, forProviderID: cloudProvider?.rawValue)
+        else { return nil }
+        return automation.settings?.filesBuddyID
+    }
+
+    private func automationSystemPrompt(for buddy: WispBuddy?, continuesBuddyThread: Bool, filesBuddyID: UUID?) -> String {
+        guard let buddy else {
+            let fileNames = filesBuddyID.map { BuddyFileLibrary.shared.attachments(ofBuddyWithID: $0).map(\.fileName) } ?? []
+            guard !fileNames.isEmpty else { return Self.companionVoiceResponseSystemPrompt }
+            return Self.companionVoiceResponseSystemPrompt
+                + "\n\nThe user gave you these files for this job. Open one with \(BuddyRunToolkitBuilder.readMyFileToolName): "
+                + fileNames.joined(separator: ", ")
+        }
         return Self.companionVoiceResponseSystemPrompt
             + BuddyThreadPolicy.systemPromptAddendum(
                 buddyName: buddy.name,
@@ -3423,58 +3448,6 @@ final class CompanionManager: ObservableObject {
             + (continuesBuddyThread ? BuddyMemoryStore.shared.promptInstructions(forBuddyWithID: buddy.id) : "")
     }
 
-    private func automationToolkit(buddy: WispBuddy?, modelSendsDataOffThisMachine: Bool, isUnattended: Bool) -> AgentRunToolkit {
-        var excludedToolNames = BuddyRunToolPolicy.excludedToolNames(modelSendsDataOffThisMachine: modelSendsDataOffThisMachine)
-        excludedToolNames.insert("do_in_background")
-
-        guard isUnattended else {
-            if let buddy {
-                return BuddyRunToolkitBuilder.toolkit(
-                    forBuddyWithID: buddy.id,
-                    modelSendsDataOffThisMachine: modelSendsDataOffThisMachine,
-                    toolAccess: buddy.toolAccess,
-                    // An automation never asks another buddy: no chains, no hidden cloud hop.
-                    delegation: nil
-                )
-            }
-            return AgentRunToolkit(excludedToolNames: excludedToolNames)
-        }
-
-        let buddyToolAccess = buddy?.toolAccess
-        return AgentRunToolkit(
-            excludedToolNames: excludedToolNames,
-            // The registry is main-actor; the run loop asks from the main actor.
-            permitsRegistryTool: { toolName in
-                let toolFacts = MainActor.assumeIsolated {
-                    (
-                        requiresConfirmation: AgentToolRegistry.shared.requiresConfirmation(forToolNamed: toolName),
-                        // An unknown tool declares nothing, so it is treated as writing.
-                        isReadOnly: AgentToolRegistry.shared.metadata(forToolNamed: toolName)?.readOnly ?? false,
-                        readsLocalOrAccountData: AgentToolRegistry.shared.metadata(forToolNamed: toolName).map { $0.dataSource != .none } ?? true
-                    )
-                }
-                return AutomationToolPolicy.permitsToolInUnattendedRun(
-                    toolName: toolName,
-                    requiresConfirmation: toolFacts.requiresConfirmation,
-                    isReadOnly: toolFacts.isReadOnly,
-                    readsLocalOrAccountData: toolFacts.readsLocalOrAccountData,
-                    runsOffThisMachine: modelSendsDataOffThisMachine
-                )
-                    && BuddyToolAccessPolicy.isPermitted(
-                        toolNamed: toolName,
-                        access: buddyToolAccess,
-                        modelSendsDataOffThisMachine: modelSendsDataOffThisMachine
-                    )
-            },
-            refusalForCall: { toolName, toolInput in
-                BuddyToolAccessPolicy.appRefusalReason(toolName: toolName, toolInput: toolInput, access: buddyToolAccess)
-            },
-            // No per-buddy memory tools: an unattended run reads data nobody vetted, and what it
-            // writes would shape every later prompt.
-            additionalTools: []
-        )
-    }
-
     /// Starts one automation run as a background task. Returns the task id, or nil when the
     /// background-task limit is reached (the engine retries a scheduled run on a later tick).
     func startAutomationRun(
@@ -3482,26 +3455,39 @@ final class CompanionManager: ObservableObject {
         buddy: WispBuddy?,
         resolvedInstruction: String,
         isUnattended: Bool,
+        runID: UUID,
         onSucceeded: @escaping @MainActor (UUID, String) -> Void
     ) -> UUID? {
-        let modelProvider = automationModelProvider(for: buddy)
+        let settings = AutomationSettingsResolver.resolve(automation.settings, buddy: buddy)
+        guard settings.modelProblem == nil else { return nil }
+        // While Buddies are hidden the run is Wisp's: no character, no chat, no buddy notes.
+        let buddy = WispBuddiesPreference.isHiddenNow ? nil : buddy
+        let filesBuddyID = filesBuddyID(for: automation, settings: settings)
+        let modelProvider = automationModelProvider(for: settings)
+        let buddyWithUsableData = buddyWhoseDataTheRunMayUse(buddy, settings: settings)
         let runsOffThisMachine = modelProvider.deployment.sendsDataOffThisMachine
         guard BackgroundTaskLauncher.canStartAnotherTask(runsOffThisMachine: runsOffThisMachine) else { return nil }
 
         // The buddy's thread only grows when the automation's outputs say so.
-        let continuedBuddyID: UUID? = automation.outputs.contains(.buddyThreadMessage) ? buddy?.id : nil
+        let continuedBuddyID: UUID? = automation.outputs.contains(.buddyThreadMessage) ? buddyWithUsableData?.id : nil
         let buddyThreadStore = BuddyThreadStore.shared
 
         guard let runTaskID = BackgroundTaskLauncher.start(
             request: resolvedInstruction,
-            title: AgentTaskRecord.buddyRunTitlePrefix + (buddy?.name ?? automation.name),
+            title: buddy.map { AgentTaskRecord.buddyRunTitlePrefix + $0.name } ?? AgentTaskRecord.jobRunTitlePrefix + automation.name,
             modelProvider: modelProvider,
-            systemPrompt: automationSystemPrompt(for: buddy, continuesBuddyThread: continuedBuddyID != nil),
+            systemPrompt: automationSystemPrompt(for: buddy, continuesBuddyThread: continuedBuddyID != nil, filesBuddyID: filesBuddyID),
             conversationHistory: continuedBuddyID.map { buddyThreadStore.historyMessages(forBuddyWithID: $0) } ?? [],
-            toolkit: automationToolkit(
-                buddy: buddy,
+            toolkit: AutomationRunToolkit.toolkit(
+                buddy: buddyWithUsableData,
+                toolAccess: settings.toolAccess,
                 modelSendsDataOffThisMachine: runsOffThisMachine,
-                isUnattended: isUnattended
+                isUnattended: isUnattended,
+                approvalLevel: AutomationSettingsResolver.approvalLevel(of: automation),
+                holdingBroker: HoldingToolPermissionBroker(
+                    automationID: automation.id, runID: runID, hidesLocalDetails: runsOffThisMachine
+                ),
+                filesBuddyID: filesBuddyID
             ),
             onSucceeded: { finishedTaskID, answerText in
                 if let continuedBuddyID {
@@ -3541,21 +3527,28 @@ final class CompanionManager: ObservableObject {
         buddy: WispBuddy?,
         resolvedInstruction: String
     ) async throws -> String {
-        let modelProvider = automationModelProvider(for: buddy)
+        let settings = AutomationSettingsResolver.resolve(automation.settings, buddy: buddy)
+        let buddy = WispBuddiesPreference.isHiddenNow ? nil : buddy
+        let filesBuddyID = filesBuddyID(for: automation, settings: settings)
+        let modelProvider = automationModelProvider(for: settings)
         let runner = AgentTurnRunner(
             modelProvider: modelProvider,
             priority: .background,
-            toolkit: automationToolkit(
-                buddy: buddy,
+            toolkit: AutomationRunToolkit.toolkit(
+                buddy: buddyWhoseDataTheRunMayUse(buddy, settings: settings),
+                toolAccess: settings.toolAccess,
                 modelSendsDataOffThisMachine: modelProvider.deployment.sendsDataOffThisMachine,
-                isUnattended: true
+                isUnattended: true,
+                // A test run saves nothing, so it can't prepare anything either.
+                approvalLevel: .readOnly,
+                filesBuddyID: filesBuddyID
             ),
             speakConfirmation: { _ in }
         )
         let outcome = try await runner.run(
             userText: resolvedInstruction,
             images: [],
-            systemPrompt: automationSystemPrompt(for: buddy, continuesBuddyThread: false),
+            systemPrompt: automationSystemPrompt(for: buddy, continuesBuddyThread: false, filesBuddyID: filesBuddyID),
             conversationHistory: [],
             onNarration: { _ in },
             onStep: { _ in }

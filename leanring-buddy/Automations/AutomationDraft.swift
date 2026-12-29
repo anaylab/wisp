@@ -46,6 +46,9 @@ nonisolated struct AutomationDraft: Equatable, Sendable {
     var legacyOrigin: AutomationLegacyOrigin?
     /// Set by the draft card once it showed "this leaves your Mac" for a private source.
     var acknowledgedSourceLeavesMac: Bool?
+    var acknowledgedProvider: String?
+    /// Nil = take the chosen buddy's when saved.
+    var settings: AutomationJobSettings?
 
     init(
         originalText: String = "",
@@ -65,7 +68,9 @@ nonisolated struct AutomationDraft: Equatable, Sendable {
         createdAt: Date? = nil,
         lastRunAt: Date? = nil,
         legacyOrigin: AutomationLegacyOrigin? = nil,
-        acknowledgedSourceLeavesMac: Bool? = nil
+        acknowledgedSourceLeavesMac: Bool? = nil,
+        acknowledgedProvider: String? = nil,
+        settings: AutomationJobSettings? = nil
     ) {
         self.originalText = originalText
         self.name = name
@@ -85,6 +90,8 @@ nonisolated struct AutomationDraft: Equatable, Sendable {
         self.lastRunAt = lastRunAt
         self.legacyOrigin = legacyOrigin
         self.acknowledgedSourceLeavesMac = acknowledgedSourceLeavesMac
+        self.acknowledgedProvider = acknowledgedProvider
+        self.settings = settings
     }
 
     /// Valid and with nothing important left to guess: the trigger and the place the result
@@ -123,7 +130,9 @@ nonisolated struct AutomationDraft: Equatable, Sendable {
             lastRunAt: lastRunAt,
             nextRunAt: nextRunAt,
             legacyOrigin: legacyOrigin,
-            acknowledgedSourceLeavesMac: acknowledgedSourceLeavesMac
+            acknowledgedSourceLeavesMac: acknowledgedSourceLeavesMac,
+            settings: settings,
+            acknowledgedProvider: acknowledgedProvider
         )
     }
 
@@ -145,7 +154,9 @@ nonisolated struct AutomationDraft: Equatable, Sendable {
             createdAt: automation.createdAt,
             lastRunAt: automation.lastRunAt,
             legacyOrigin: automation.legacyOrigin,
-            acknowledgedSourceLeavesMac: automation.acknowledgedSourceLeavesMac
+            acknowledgedSourceLeavesMac: automation.acknowledgedSourceLeavesMac,
+            acknowledgedProvider: automation.acknowledgedProvider,
+            settings: automation.settings
         )
     }
 
@@ -165,7 +176,8 @@ nonisolated struct AutomationDraft: Equatable, Sendable {
             trigger: template.trigger,
             source: template.source,
             action: template.action,
-            outputs: template.outputs,
+            // Without a buddy there is no buddy's chat to file into.
+            outputs: buddyID == nil ? template.outputs.filter { $0 != .buddyThreadMessage } : template.outputs,
             notify: template.notify,
             uncertainFields: uncertainFields,
             notes: notes,
@@ -243,7 +255,7 @@ nonisolated enum AutomationDraftNaming {
         if title.count > 40 {
             title = String(title.prefix(40)).trimmingCharacters(in: punctuationToTrim)
         }
-        guard let firstCharacter = title.first else { return "New automation" }
+        guard let firstCharacter = title.first else { return "New job" }
         return firstCharacter.uppercased() + title.dropFirst()
     }
 }

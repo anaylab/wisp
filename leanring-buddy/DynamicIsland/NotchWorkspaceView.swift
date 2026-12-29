@@ -33,6 +33,7 @@ struct NotchWorkspaceView: View {
     @ObservedObject private var taskRegistry = AgentTaskRegistry.shared
     @ObservedObject private var bindingStore = ShortcutBindingStore.shared
     @ObservedObject private var buddyStore = BuddyStore.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
 
     let page: NotchWorkspacePage
 
@@ -95,7 +96,7 @@ struct NotchWorkspaceView: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    buddiesSidebarSection
+                    if !buddiesPreference.isHidden { buddiesSidebarSection }
 
                     sidebarSectionHeader("CONVERSATIONS")
                     if filteredSessions.isEmpty {
@@ -320,7 +321,7 @@ struct NotchWorkspaceView: View {
             sidebarFooterButton(
                 systemImageName: "macwindow",
                 title: nil,
-                tooltip: "Open the Wisp window (today, buddies, routines, history)"
+                tooltip: "Open the Wisp window (today, \(buddiesPreference.isHidden ? "jobs" : "buddies"), routines, history)"
             ) {
                 WispWindowNavigator.open(.home)
             }
@@ -357,7 +358,7 @@ struct NotchWorkspaceView: View {
 
     @ViewBuilder
     private var mainArea: some View {
-        if isCreatingBuddy {
+        if isCreatingBuddy, !buddiesPreference.isHidden {
             ZStack(alignment: .topTrailing) {
                 NewBuddyForm(
                     topInset: notchTopInset,
@@ -371,7 +372,7 @@ struct NotchWorkspaceView: View {
                     .padding(.top, 8)
                     .padding(.trailing, 12)
             }
-        } else if let selectedBuddyID, buddyStore.buddy(withID: selectedBuddyID) != nil {
+        } else if let selectedBuddyID, buddyStore.shownBuddy(withID: selectedBuddyID) != nil {
             ZStack(alignment: .topTrailing) {
                 BuddyDetailView(
                     buddyID: selectedBuddyID,
@@ -390,7 +391,7 @@ struct NotchWorkspaceView: View {
     /// The top-right controls, in the notch band to the right of the cutout.
     private var workspaceHeaderControls: some View {
         HStack(spacing: 4) {
-            if selectedBuddyID == nil && !isCreatingBuddy {
+            if buddiesPreference.isHidden || (selectedBuddyID == nil && !isCreatingBuddy) {
                 headerIconButton(
                     systemImageName: "arrow.up.left.and.arrow.down.right",
                     tooltip: "Open the conversation in the Wisp window"

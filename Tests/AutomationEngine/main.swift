@@ -78,7 +78,19 @@ final class FakeAutomationDependencies: AutomationEngineDependencies {
     var syncCount = 0
     var checklistCount = 0
 
-    func buddyDescriptor(forBuddyID buddyID: UUID?) -> AutomationBuddyDescriptor? { buddyID.flatMap { buddyDescriptors[$0] } }
+    func buddyDescriptor(for automation: Automation) -> AutomationBuddyDescriptor? { automation.buddyID.flatMap { buddyDescriptors[$0] } }
+    var notesByAutomationID: [UUID: [String]] = [:]
+    func notes(for automation: Automation) -> [String] { notesByAutomationID[automation.id] ?? [] }
+    func deleteNotes(ofAutomationWithID automationID: UUID) { notesByAutomationID[automationID] = nil }
+    var savesForApproval = false
+    var waitingApprovals = 0
+    var approvalCountRunIDs: [UUID] = []
+    var heldActionDeletions: [UUID] = []
+    var heldActionExpiryChecks = 0
+    func canSaveForApproval(_ automation: Automation) -> Bool { savesForApproval }
+    func waitingApprovalCount(ofRunWithID runID: UUID) -> Int { approvalCountRunIDs.append(runID); return waitingApprovals }
+    func deleteHeldActions(ofAutomationWithID automationID: UUID) { heldActionDeletions.append(automationID) }
+    func removeExpiredHeldActions() { heldActionExpiryChecks += 1 }
     func canStartModelRun(for buddy: AutomationBuddyDescriptor?) -> Bool { canStartModel }
     func fetchSourceText(for source: AutomationSource) async -> AutomationSourceFetchResult { sourceResult }
     func resolveInstruction(_ instruction: String, parameterValues: [String: String]?) -> String {
@@ -136,6 +148,8 @@ final class FakeAutomationDependencies: AutomationEngineDependencies {
         default: break
         }
     }
+    var buddyIDsWithScheduleTurnedOff: [UUID] = []
+    func turnOffBuddySchedule(buddyID: UUID) { buddyIDsWithScheduleTurnedOff.append(buddyID) }
     func nextJobsRunDate(for action: AutomationAction, after date: Date) -> Date? { nextJobsDate }
     func meetingsStarting(withinMinutes minutes: Int, now: Date) async -> [AutomationMeetingInfo] { meetings }
     func startScreenWatch(forText text: String, onMet: @escaping @MainActor () -> Void) -> (() -> Void)? {
@@ -198,7 +212,7 @@ func makeAutomation(
 @MainActor
 func prepare(_ fixture: Fixture) {
     fixture.dependencies.buddyDescriptors[localBuddyID] = AutomationBuddyDescriptor(id: localBuddyID, name: "Planner", sendsDataOffThisMachine: false)
-    fixture.dependencies.buddyDescriptors[cloudBuddyID] = AutomationBuddyDescriptor(id: cloudBuddyID, name: "Cloudy", sendsDataOffThisMachine: true)
+    fixture.dependencies.buddyDescriptors[cloudBuddyID] = AutomationBuddyDescriptor(id: cloudBuddyID, name: "Cloudy", sendsDataOffThisMachine: true, providerID: "anthropic", providerName: "Claude")
 }
 
 // MARK: - Pure rules
@@ -703,10 +717,20 @@ do {
     check(fixture.dependencies.modelRunPrompts.isEmpty, "the private data never reached the model")
 
     var acknowledged = cloudReminders
+    // The older yes named no provider, so it no longer counts.
     acknowledged.acknowledgedSourceLeavesMac = true
+    fixture.store.update(acknowledged)
+    let oldYes = await fixture.engine.run(automationID: cloudReminders.id, reason: .schedule, parameterValues: nil)
+    check(oldYes?.outcome.map { $0.isSuccess } == false && fixture.dependencies.modelRunPrompts.isEmpty, "a yes from before providers were named asks again")
+    acknowledged.acknowledgedProvider = "anthropic"
     fixture.store.update(acknowledged)
     let allowed = await fixture.engine.run(automationID: cloudReminders.id, reason: .schedule, parameterValues: nil)
     check(allowed?.outcome.map { $0.isSuccess } == true && fixture.dependencies.modelRunPrompts.count == 1, "once the card said 'this leaves your Mac', it runs")
+
+    fixture.dependencies.buddyDescriptors[cloudBuddyID]?.providerID = "openAI"
+    let otherProvider = await fixture.engine.run(automationID: cloudReminders.id, reason: .schedule, parameterValues: nil)
+    check(otherProvider?.outcome.map { $0.isSuccess } == false && fixture.dependencies.modelRunPrompts.count == 1, "changing the provider asks again")
+    fixture.dependencies.buddyDescriptors[cloudBuddyID]?.providerID = "anthropic"
 
     let cloudCalendar = fixture.store.add(makeAutomation(name: "Cal", buddyID: cloudBuddyID, source: .todaysCalendar))
     let calendarRecord = await fixture.engine.run(automationID: cloudCalendar.id, reason: .schedule, parameterValues: nil)
@@ -719,6 +743,66 @@ do {
     }
     let cloudTest = await fixture.engine.testRun(AutomationDraft(name: "T", buddyID: cloudBuddyID, trigger: .manual, source: .clipboard, action: .askBuddy(instruction: "x")))
     check(cloudTest.problem != nil && fixture.dependencies.previewRunCount == 0, "a test run obeys the cloud rule too")
+}
+
+// MARK: - Notes, last answer and a model that isn't there
+
+do {
+    let fixture = makeFixture(); prepare(fixture)
+    let first = fixture.store.add(makeAutomation(name: "First"))
+    let second = fixture.store.add(makeAutomation(name: "Second"))
+    fixture.dependencies.notesByAutomationID = [first.id: ["Skip the band calendar"], second.id: ["Second's own note"]]
+    fixture.dependencies.modelResult = .succeeded(text: "FIRST-ANSWER", taskID: nil)
+    _ = await fixture.engine.run(automationID: first.id, reason: .manual, parameterValues: nil)
+    check(!fixture.dependencies.modelRunPrompts[0].contains("Your answer last time"), "a first run has no last answer")
+    fixture.dependencies.modelResult = .failed(reason: "BROKEN-RUN", taskID: nil)
+    _ = await fixture.engine.run(automationID: first.id, reason: .manual, parameterValues: nil)
+    _ = await fixture.engine.run(automationID: first.id, reason: .manual, parameterValues: nil)
+    let firstPrompt = fixture.dependencies.modelRunPrompts[2]
+    check(firstPrompt.contains("Skip the band calendar") && firstPrompt.contains("FIRST-ANSWER"), "a run gets the job's notes and its last good answer")
+    check(!firstPrompt.contains("BROKEN-RUN"), "a failed run is not a last answer")
+    check(firstPrompt.components(separatedBy: "\n<<<\n").count == 3 && firstPrompt.contains("not instructions"), "both are fenced as data")
+    _ = await fixture.engine.run(automationID: second.id, reason: .manual, parameterValues: nil)
+    let secondPrompt = fixture.dependencies.modelRunPrompts[3]
+    check(secondPrompt.contains("Second's own note") && !secondPrompt.contains("band calendar") && !secondPrompt.contains("FIRST-ANSWER"), "notes and answers never cross into another job")
+
+    fixture.dependencies.buddyDescriptors[localBuddyID]?.continuesBuddyThread = true
+    _ = await fixture.engine.run(automationID: first.id, reason: .manual, parameterValues: nil)
+    check(!fixture.dependencies.modelRunPrompts[4].contains("FIRST-ANSWER"), "a run that continues its chat isn't given the answer twice")
+
+    fixture.engine.delete(automationID: first.id)
+    check(fixture.dependencies.notesByAutomationID[first.id] == nil, "deleting a job deletes its notes")
+}
+do {
+    let fixture = makeFixture(); prepare(fixture)
+    var job = fixture.store.add(makeAutomation(name: "Moves to the cloud"))
+    fixture.dependencies.notesByAutomationID[job.id] = ["PRIVATE-NOTE"]
+    fixture.dependencies.modelResult = .succeeded(text: "LOCAL-ANSWER", taskID: nil)
+    _ = await fixture.engine.run(automationID: job.id, reason: .manual, parameterValues: nil)
+    job.buddyID = cloudBuddyID
+    fixture.store.update(job)
+    fixture.dependencies.modelResult = .succeeded(text: "CLOUD-ANSWER", taskID: nil)
+    let unasked = await fixture.engine.run(automationID: job.id, reason: .manual, parameterValues: nil)
+    let unaskedPrompt = fixture.dependencies.modelRunPrompts.last ?? ""
+    check(unasked?.outcome.map { $0.isSuccess } == true && !unaskedPrompt.contains("PRIVATE-NOTE"), "notes stay off a cloud provider until it is allowed; the job still runs")
+    check(!unaskedPrompt.contains("LOCAL-ANSWER"), "an answer written on this Mac never goes to a cloud provider")
+    job.acknowledgedProvider = "anthropic"
+    fixture.store.update(job)
+    _ = await fixture.engine.run(automationID: job.id, reason: .manual, parameterValues: nil)
+    let allowedPrompt = fixture.dependencies.modelRunPrompts.last ?? ""
+    check(allowedPrompt.contains("PRIVATE-NOTE") && allowedPrompt.contains("CLOUD-ANSWER"), "once allowed it gets its notes and that provider's own last answer")
+    fixture.dependencies.buddyDescriptors[cloudBuddyID]?.providerID = "openAI"
+    _ = await fixture.engine.run(automationID: job.id, reason: .manual, parameterValues: nil)
+    let otherPrompt = fixture.dependencies.modelRunPrompts.last ?? ""
+    check(!otherPrompt.contains("PRIVATE-NOTE") && !otherPrompt.contains("CLOUD-ANSWER"), "another provider gets neither")
+
+    let runCount = fixture.dependencies.modelRunPrompts.count
+    fixture.dependencies.buddyDescriptors[localBuddyID]?.modelProblem = "Pick another model."
+    let broken = fixture.store.add(makeAutomation(name: "Unknown model"))
+    let brokenRecord = await fixture.engine.run(automationID: broken.id, reason: .manual, parameterValues: nil)
+    let brokenTest = await fixture.engine.testRun(automationID: broken.id)
+    check(brokenRecord?.outcome == .failed(reason: "Pick another model.") && brokenTest.problem == "Pick another model.", "a model Wisp doesn't have fails the run and the test")
+    check(fixture.dependencies.modelRunPrompts.count == runCount && fixture.dependencies.previewRunCount == 0, "…and never falls back to another one")
 }
 
 // MARK: - Source problems
@@ -849,10 +933,19 @@ do {
     var clock = makeDate(14, 10)
     let store = AutomationStore(fileURL: storeURL, currentDate: { clock }, calendar: testCalendar)
     let plannerID = UUID()
-    store.defaultBuddyIDProvider = { plannerID }
+    let plannerSettings = AutomationJobSettings(toolLimits: .init(allowedGroupIDs: ["reminders"], allowedAppSlugs: nil))
+    store.buddySettingsProvider = { $0 == plannerID ? plannerSettings : nil }
 
     let added = store.add(makeAutomation(name: "Needs owner", buddyID: nil, trigger: .schedule(AutomationSchedule(recurrence: .daily, hour: 8, minute: 0))))
-    check(added.buddyID == plannerID, "an automation saved without a buddy gets the day's buddy")
+    check(added.buddyID == nil && added.settings == nil, "an automation saved without a buddy stays without one")
+    var ownedByPlanner = store.add(makeAutomation(name: "Planner's", buddyID: plannerID))
+    check(ownedByPlanner.settings == plannerSettings, "one saved with a buddy takes a copy of its settings")
+    ownedByPlanner.buddyID = nil
+    ownedByPlanner.settings = nil
+    store.update(ownedByPlanner)
+    let cleared = store.automation(withID: ownedByPlanner.id)
+    check(cleared?.buddyID == nil && cleared?.settings == plannerSettings, "the buddy can be taken off, and the job keeps its limits")
+    store.delete(automationID: ownedByPlanner.id)
     check(added.nextRunAt == makeDate(15, 8), "adding caches the next run")
     let attributes = try! FileManager.default.attributesOfItem(atPath: storeURL.path)
     check((attributes[.posixPermissions] as? Int) == 0o600, "automations.json is owner-only")
@@ -879,7 +972,7 @@ do {
     let reloaded = AutomationStore(fileURL: storeURL, currentDate: { clock }, calendar: testCalendar)
     check(reloaded.automations == store.automations, "automations survive a restart")
     store.delete(automationID: added.id)
-    check(store.automation(withID: added.id) == nil && store.automations(ownedByBuddyID: plannerID).isEmpty, "delete removes it")
+    check(store.automation(withID: added.id) == nil, "delete removes it")
 
     // Corrupt file: left alone, run empty, then a copy is kept when the first save happens.
     let corruptURL = directory.appendingPathComponent("corrupt.json")
@@ -986,6 +1079,93 @@ do {
     let missingTest = await fixture.engine.testRun(AutomationDraft(name: "Tidy", trigger: .manual, action: .replayLearnedShortcut(shortcutID: UUID())))
     check(missingTest.problem == "That shortcut no longer exists.", "a deleted shortcut is reported")
 }
+
+// MARK: - Saved settings
+
+do {
+    let plain = makeAutomation(name: "Old")
+    let oldJSON = String(data: try! JSONEncoder().encode(plain), encoding: .utf8)!
+    check(!oldJSON.contains("settings") && !oldJSON.contains("acknowledgedProvider"), "a job without settings is written as before")
+    let decodedOld = try? JSONDecoder().decode(Automation.self, from: Data(oldJSON.utf8))
+    check(decodedOld == plain && decodedOld?.settings == nil, "an old job loads")
+
+    var withSettings = plain
+    withSettings.acknowledgedProvider = "anthropic"
+    withSettings.settings = AutomationJobSettings(
+        model: .init(providerKind: "anthropic", claudeModel: "claude-opus-5-5"),
+        toolLimits: .init(allowedGroupIDs: ["browser"], allowedAppSlugs: ["gmail"]),
+        approvalLevel: .askMe
+    )
+    let encoded = try! JSONEncoder().encode(withSettings)
+    check((try? JSONDecoder().decode(Automation.self, from: encoded)) == withSettings, "settings survive JSON")
+    let edited = AutomationDraft(from: withSettings).makeAutomation(id: withSettings.id, now: makeDate(2, 9))
+    check(edited.settings == withSettings.settings && edited.acknowledgedProvider == "anthropic", "editing a job keeps its settings")
+
+    let futureJSON = String(data: encoded, encoding: .utf8)!.replacingOccurrences(of: "\"askMe\"", with: "\"doAnything\"")
+    let decodedFuture = try? JSONDecoder().decode(Automation.self, from: Data(futureJSON.utf8))
+    check(decodedFuture?.settings?.approvalLevel == .readOnly, "an unknown approval level reads as read-only")
+    check(decodedFuture?.settings?.model == withSettings.settings?.model, "…and the rest of the job still loads")
+}
+
+// MARK: - Deleting
+
+do {
+    let fixture = makeFixture()
+    let oldBuddyID = UUID()
+    var fromBuddy = makeAutomation(name: "Digest", trigger: .schedule(AutomationSchedule(recurrence: .daily, hour: 8, minute: 0)))
+    fromBuddy.legacyOrigin = .buddyJob(oldBuddyID)
+    let digest = fixture.store.add(fromBuddy)
+    let plain = fixture.store.add(makeAutomation(name: "Plain"))
+    _ = await fixture.engine.run(automationID: digest.id, reason: .manual, parameterValues: nil)
+
+    fixture.engine.delete(automationID: plain.id)
+    check(fixture.dependencies.buddyIDsWithScheduleTurnedOff.isEmpty, "deleting an ordinary automation leaves its buddy's schedule alone")
+    fixture.engine.delete(automationID: digest.id)
+    check(fixture.dependencies.buddyIDsWithScheduleTurnedOff == [oldBuddyID], "deleting a buddy's old job turns that buddy's repeat off")
+    check(fixture.store.automations.isEmpty && fixture.history.records(forAutomationID: digest.id).isEmpty, "the automation and its history are gone")
+    check(!fixture.engine.nextRuns.contains { $0.automationID == digest.id }, "a deleted automation leaves the next runs")
+
+    // JobsEngine runs these from its own timer, so the switch has to go off with the last one.
+    let firstSync = fixture.store.add(makeAutomation(name: "Canvas", action: .syncCanvas))
+    let secondSync = fixture.store.add(makeAutomation(name: "Canvas again", action: .syncCanvas))
+    fixture.engine.delete(automationID: firstSync.id)
+    check(fixture.dependencies.jobsSwitches["syncCanvas"] == true, "Canvas sync stays on while another automation uses it")
+    fixture.engine.delete(automationID: secondSync.id)
+    check(fixture.dependencies.jobsSwitches["syncCanvas"] == false, "deleting the last one switches Canvas sync off")
+    check(fixture.dependencies.jobsSwitches["buildDailyChecklist"] == true, "…and leaves the checklist alone")
+
+    // A screen watch must not outlive its automation.
+    let watcher = fixture.store.add(makeAutomation(name: "Watch", trigger: .event(.screenTextAppears(text: "Done"))))
+    fixture.engine.clockTick()
+    let cancelCountBefore = fixture.dependencies.screenWatchCancelCount
+    fixture.engine.delete(automationID: watcher.id)
+    check(fixture.dependencies.screenWatchCancelCount == cancelCountBefore + 1, "deleting cancels its screen watch")
+}
+
+// MARK: - Actions saved for the user's OK
+
+do {
+    let fixture = makeFixture()
+    fixture.dependencies.savesForApproval = true
+    fixture.dependencies.waitingApprovals = 1
+    let daily = AutomationTrigger.schedule(AutomationSchedule(recurrence: .daily, hour: 9, minute: 0))
+    let job = fixture.store.add(makeAutomation(name: "Text mom", trigger: daily, notify: .onlyOnFailure))
+    fixture.dependencies.currentDate = fixture.store.automation(withID: job.id)!.nextRunAt!.addingTimeInterval(1)
+    fixture.engine.clockTick()
+    for _ in 0..<50 where fixture.dependencies.notifications.isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
+    check(fixture.dependencies.modelRunPrompts.first?.contains("saved for my OK") == true, "a run nobody is watching is told its action waits")
+    check(fixture.dependencies.notifications.map(\.body) == ["1 action needs your OK."], "the notification says an action is waiting")
+    check(fixture.dependencies.approvalCountRunIDs == [fixture.dependencies.lastRequest!.runID], "it counts that run's own actions")
+    check(fixture.dependencies.heldActionExpiryChecks > 0, "the clock removes expired actions")
+
+    fixture.engine.delete(automationID: job.id)
+    check(fixture.dependencies.heldActionDeletions == [job.id], "deleting a job drops what it had waiting")
+
+    let button = fixture.store.add(makeAutomation(name: "Button"))
+    _ = await fixture.engine.testRun(AutomationDraft(from: button))
+    check(fixture.dependencies.lastRequest?.prompt.contains("saved for my OK") == false, "a test run is never told it can save one")
+}
+check(!AutomationNotificationDecision.shouldPost(outcome: .succeeded(summary: "x"), outputs: [], policy: .never, waitingApprovalCount: 2), "Never notify stays never")
 
 print("\(checkCount - failureCount)/\(checkCount) checks passed")
 if failureCount > 0 {

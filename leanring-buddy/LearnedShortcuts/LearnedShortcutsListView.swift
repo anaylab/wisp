@@ -83,7 +83,7 @@ struct LearnedShortcutsListView: View {
                     Button(expandedShortcutID == shortcut.id ? "Hide steps" : "Show steps") {
                         expandedShortcutID = expandedShortcutID == shortcut.id ? nil : shortcut.id
                     }
-                    Button("Make automation…") {
+                    Button("Make job…") {
                         promotionMessage = nil
                         promotionRunsDaily = false
                         shortcutIDBeingPromoted = shortcut.id

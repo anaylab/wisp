@@ -12,7 +12,9 @@
 //
 //  The rail is the only place buddies are listed: the Buddies page shows just the
 //  selected buddy's chat and inspector, and the context-menu confirmations
-//  (clear conversation, delete) live here so they work from any page.
+//  (clear conversation, delete) live here so they work from any page. While Buddies are hidden
+//  only the rail of destinations is left, plus the page lists of Settings, Brain, History and
+//  Connections.
 //
 
 import SwiftUI
@@ -26,8 +28,10 @@ struct WispSidebar: View {
     @ObservedObject private var threadStore = BuddyThreadStore.shared
     @ObservedObject private var groupEngine = BuddyGroupEngine.shared
     @ObservedObject private var advancedFeatures = WispAdvancedFeaturesPreference.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
     @ObservedObject private var jobsEngine = JobsEngine.shared
     @ObservedObject private var automationEngine = AutomationEngine.shared
+    @ObservedObject private var heldActionStore = HeldActionStore.shared
     @ObservedObject private var brainIngestQueue = BrainIngestQueue.shared
 
     @AppStorage("WispWindowSidebarExpanded") private var isExpanded = true
@@ -49,7 +53,14 @@ struct WispSidebar: View {
     /// Sections that replace the buddy list with their own pages and a Back button.
     private var pageListSection: WispSection? {
         let section = router.selectedSection
+        if section == .history, buddiesPreference.isHidden { return section }
         return [.settings, .brain, .connections].contains(section) ? section : nil
+    }
+
+    /// The canvas wants the whole width, as in OpenBot's Workflows tab, and with Buddies hidden
+    /// there is nothing to list beside an ordinary page.
+    private var showsListColumn: Bool {
+        router.selectedPage != .workflows && (!buddiesPreference.isHidden || pageListSection != nil)
     }
 
     var body: some View {
@@ -57,8 +68,7 @@ struct WispSidebar: View {
         // the rail answers "where am I", the list answers "who am I talking to".
         HStack(spacing: 0) {
             navigationRail
-            // The canvas wants the whole width, as in OpenBot's Workflows tab.
-            if router.selectedPage != .workflows { listColumn }
+            if showsListColumn { listColumn }
         }
         .frame(maxHeight: .infinity)
         .background(shortcutButtons)
@@ -151,11 +161,12 @@ struct WispSidebar: View {
             Destination(page: .chat, symbolName: "bubble.left.and.bubble.right", title: "Chat"),
             Destination(page: .mail, symbolName: "envelope", title: "Inbox"),
             Destination(page: .meetings, symbolName: "waveform", title: "Meetings"),
-            Destination(page: .automations, symbolName: "bolt", title: "Automations"),
+            Destination(page: .automations, symbolName: "bolt", title: "Jobs"),
             Destination(page: .workflows, symbolName: "point.3.connected.trianglepath.dotted", title: "Workflows"),
             Destination(page: .canvas, symbolName: "graduationcap", title: "Canvas"),
             Destination(page: .study, symbolName: "hourglass", title: "Study"),
         ]
+        if buddiesPreference.isHidden { items.removeAll { $0.page == .buddies || $0.page == .canvas } }
         if advancedFeatures.isEnabled {
             items += [
                 Destination(page: .brainPages, symbolName: "brain", title: "Brain"),
@@ -184,6 +195,7 @@ struct WispSidebar: View {
         let isSelected = router.selectedPage == item.page
             || (item.page == .brainPages && router.selectedSection == .brain)
             || (item.page == .marketplace && router.selectedSection == .connections)
+            || (item.page == .timeline && router.selectedSection == .history)
         return railIcon(
             symbolName: item.symbolName,
             title: item.title,
@@ -202,7 +214,14 @@ struct WispSidebar: View {
             attentionColor: WispColor.warning,
             action: { router.select(.settings) }
         )
-        .nativeTooltip("Settings  ⌥⌘4")
+        .nativeTooltip(settingsTooltip)
+    }
+
+    private var settingsTooltip: String {
+        let sections = WispSection.visibleSections(advancedEnabled: advancedFeatures.isEnabled)
+        // The shortcuts stop at 9.
+        guard let index = sections.firstIndex(of: .settings), index < 9 else { return "Settings" }
+        return "Settings  ⌥⌘\(index + 1)"
     }
 
     private func railIcon(
@@ -322,7 +341,7 @@ struct WispSidebar: View {
             Button("New Buddy") { requestNewBuddy() }
             Button("New Group") { requestNewGroup() }
                 .disabled(buddyStore.buddies.count < 2)
-            Button("New Automation") { router.presentNewAutomation() }
+            Button("New Job") { router.presentNewAutomation() }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 13, weight: .semibold))
@@ -337,7 +356,7 @@ struct WispSidebar: View {
         .fixedSize()
         .pointerCursor()
         .accessibilityLabel("New")
-        .nativeTooltip("New buddy or automation (⌘N)")
+        .nativeTooltip("New buddy or job (⌘N)")
     }
 
     // MARK: - Buddy groups
@@ -696,6 +715,7 @@ struct WispSidebar: View {
         case .canvas: return "graduationcap"
         case .workflows: return "point.3.connected.trianglepath.dotted"
         case .study: return "hourglass"
+        case .pastBuddyChats: return "archivebox"
         case .routines: return "bolt.circle"
         case .brainPages: return "doc.text"
         case .brainGraph: return "point.3.connected.trianglepath.dotted"
@@ -810,14 +830,20 @@ struct WispSidebar: View {
     private func needsAttention(for page: WispPage) -> Bool {
         switch page {
         case .automations:
-            return automationEngine.needsYou.count > 0
+            return automationEngine.needsYou.count > 0 || heldActionStore.needsTheUser
+                // Canvas has no icon of its own then; its job shows the news.
+                || (buddiesPreference.isHidden && canvasHasNews)
         case .canvas:
-            return jobsEngine.latestDiff != nil || !jobsEngine.pendingStudyBlocks.isEmpty
+            return canvasHasNews
         case .brainPages:
             return brainIngestQueue.pendingJobCount > 0
         default:
             return false
         }
+    }
+
+    private var canvasHasNews: Bool {
+        jobsEngine.latestDiff != nil || !jobsEngine.pendingStudyBlocks.isEmpty
     }
 
     private func buddyName(_ buddyID: UUID?) -> String {
@@ -831,11 +857,12 @@ struct WispSidebar: View {
         )
     }
 
-    /// ⌥⌘1–4 open the sections, ⌘1–⌘9 the buddy at that position, ⌘N a new one.
+    /// ⌥⌘1–9 open the sections, ⌘1–⌘9 the buddy at that position, ⌘N a new one (a new job while
+    /// Buddies are hidden).
     /// Invisible buttons, because SwiftUI only registers shortcuts on views.
     private var shortcutButtons: some View {
         let visibleSections = WispSection.visibleSections(advancedEnabled: advancedFeatures.isEnabled)
-        let orderedBuddies = buddyGroups.visibleInDisplayOrder
+        let orderedBuddies = buddiesPreference.isHidden ? [] : buddyGroups.visibleInDisplayOrder
         return ZStack {
             // Digits only go to 9; a tenth section has no shortcut (a "10" key would crash).
             ForEach(Array(visibleSections.prefix(9).enumerated()), id: \.element) { index, section in
@@ -846,7 +873,7 @@ struct WispSidebar: View {
                 Button("") { openBuddy(buddy.id) }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
             }
-            Button("") { requestNewBuddy() }
+            Button("") { if buddiesPreference.isHidden { router.presentNewAutomation() } else { requestNewBuddy() } }
                 .keyboardShortcut("n", modifiers: .command)
         }
         .opacity(0)

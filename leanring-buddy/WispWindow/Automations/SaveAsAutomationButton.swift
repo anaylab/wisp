@@ -20,7 +20,7 @@ struct SaveAsAutomationButton: View {
                 WispWindowRouter.shared.presentAutomationDraft(draftFromQuestion)
                 WispWindowNavigator.open(.automations)
             } label: {
-                Label("Save as automation", systemImage: "arrow.triangle.2.circlepath")
+                Label("Save as job", systemImage: "arrow.triangle.2.circlepath")
             }
             .buttonStyle(WispPillButtonStyle(isProminent: false))
             .controlSize(.small)

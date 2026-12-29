@@ -42,6 +42,7 @@ struct NotchHUDView: View {
     /// left flank, so these are observed to redraw when one starts or finishes.
     @ObservedObject private var automationEngine = AutomationEngine.shared
     @ObservedObject private var buddyStore = BuddyStore.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
     @ObservedObject private var themeStore = WispThemeStore.shared
 
     /// The measured natural height of the answer content, so the answer region
@@ -432,7 +433,7 @@ struct NotchHUDView: View {
     private var notchLeftFlank: some View {
         Group {
             if companionManager.voiceState == .idle && !isExecutingBrowserTask,
-               let flankBuddy = flankBuddyID.flatMap({ buddyStore.buddy(withID: $0) }) {
+               let flankBuddy = buddyStore.shownBuddy(withID: flankBuddyID) {
                 // The buddy doing the work, instead of an anonymous spinner.
                 BuddyAvatar(
                     colorIndex: flankBuddy.colorIndex,
@@ -480,7 +481,7 @@ struct NotchHUDView: View {
     /// The buddy with a run in flight right now: an automation of theirs is
     /// running, or their own job or a message to them is.
     private var workingBuddyID: UUID? {
-        buddyStore.buddies.first { buddy in
+        buddyStore.shownBuddies.first { buddy in
             automationEngine.activeBuddyIDs.contains(buddy.id) || buddyStore.isRunning(buddy, in: taskRegistry)
         }?.id
     }
@@ -489,6 +490,7 @@ struct NotchHUDView: View {
     /// NEW result: from an automation run if there is one, else the buddy whose
     /// run list holds the task.
     private func buddyBehind(_ finishedRecord: AgentTaskRecord) -> WispBuddy? {
+        guard !buddiesPreference.isHidden else { return nil }
         if let automationBuddyID = AutomationRunHistoryStore.shared.buddyID(forTaskID: finishedRecord.id),
            let automationBuddy = buddyStore.buddy(withID: automationBuddyID) {
             return automationBuddy
@@ -1765,7 +1767,7 @@ struct NotchHUDView: View {
             }
             .buttonStyle(.plain)
             .pointerCursor()
-            .nativeTooltip("Open the Wisp window — today, buddies, routines, history and settings")
+            .nativeTooltip("Open the Wisp window — today, \(buddiesPreference.isHidden ? "jobs" : "buddies"), routines, history and settings")
         }
     }
 

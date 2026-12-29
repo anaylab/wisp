@@ -337,7 +337,7 @@ struct AutomationOutputEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(AutomationOutputKind.allCases, id: \.self) { outputKind in
+            ForEach(shownKinds, id: \.self) { outputKind in
                 Toggle(isOn: toggleBinding(for: outputKind)) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(outputKind.title)
@@ -364,6 +364,10 @@ struct AutomationOutputEditor: View {
                 .padding(.top, 2)
             }
         }
+    }
+
+    private var shownKinds: [AutomationOutputKind] {
+        AutomationOutputKind.allCases.filter { $0 != .buddyThreadMessage || !WispBuddiesPreference.isHiddenNow }
     }
 
     private var remindersListTitle: String? {
@@ -405,8 +409,8 @@ struct AutomationBuddyEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             AutomationChoiceRow(
-                title: "Choose for me",
-                detail: "Wisp picks a buddy when you save.",
+                title: "Wisp",
+                detail: "No buddy, just Wisp.",
                 isSelected: buddyID == nil
             ) {
                 buddyID = nil
@@ -433,6 +437,72 @@ struct AutomationBuddyEditor: View {
                 }
                 .buttonStyle(.plain)
                 .pointerCursor()
+            }
+        }
+    }
+}
+
+// MARK: - Model
+
+struct AutomationModelEditor: View {
+    @Binding var modelChoice: BuddyModelChoice?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            AutomationChoiceRow(
+                title: "Same as Wisp",
+                detail: "Now \(BuddyChatProviderSelection.current.displayName).",
+                isSelected: modelChoice == nil
+            ) {
+                modelChoice = nil
+            }
+            ForEach(BuddyModelChoice.allChoices) { choice in
+                AutomationChoiceRow(
+                    title: choice.displayName,
+                    detail: detail(for: choice),
+                    isSelected: modelChoice == choice
+                ) {
+                    modelChoice = choice
+                }
+            }
+        }
+    }
+
+    private func detail(for choice: BuddyModelChoice) -> String {
+        guard choice.sendsDataOffThisMachine else { return "Stays on this Mac." }
+        return ProviderKeychainStore.hasAPIKey(for: choice.providerKind)
+            ? "Leaves this Mac."
+            : "Leaves this Mac. Needs a key in Settings → Model."
+    }
+}
+
+// MARK: - Approval level
+
+/// What a job may do beyond reading. A saved `.allowListed` shows as Ask me, which is how it acts.
+struct AutomationApprovalLevelEditor: View {
+    @Binding var approvalLevel: AutomationApprovalLevel
+    let isStartedByUser: Bool
+    /// The job's tool limits leave out both messages and reminders.
+    let hasNothingToAskAbout: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            AutomationChoiceRow(
+                title: AutomationDisplayText.approvalLevelTitle(.readOnly),
+                detail: "It never sends or changes anything.",
+                isSelected: approvalLevel == .readOnly
+            ) { approvalLevel = .readOnly }
+            AutomationChoiceRow(
+                title: AutomationDisplayText.approvalLevelTitle(.askMe),
+                detail: isStartedByUser
+                    ? "It asks before anything that sends or changes something."
+                    : "It can prepare a text or a reminder. Each waits a day for your OK.",
+                isSelected: approvalLevel != .readOnly
+            ) { approvalLevel = .askMe }
+            if hasNothingToAskAbout, !isStartedByUser, approvalLevel != .readOnly {
+                Text("Turn on Messages or Reminders under Tools first.")
+                    .font(WispFont.caption)
+                    .foregroundStyle(WispColor.warningText)
             }
         }
     }

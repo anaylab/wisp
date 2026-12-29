@@ -168,7 +168,7 @@ struct ChatPage: View {
 
     @ViewBuilder
     private func answerBody(_ record: AgentTaskRecord) -> some View {
-        let answerText = (record.finalText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let answerText = record.displayedAnswer
         switch record.status {
         case .running, .waitingForApproval:
             HStack(spacing: 8) {
@@ -211,7 +211,7 @@ struct ChatPage: View {
 
     @ViewBuilder
     private func answerFooter(_ record: AgentTaskRecord) -> some View {
-        let answerText = (record.finalText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let answerText = record.displayedAnswer
         HStack(spacing: 10) {
             Text(record.startedAt.formatted(date: .omitted, time: .shortened))
                 .font(.system(size: 10))

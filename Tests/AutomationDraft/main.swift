@@ -65,7 +65,7 @@ do {
     } else {
         check(false, "weekday brief: askBuddy action")
     }
-    check(draft?.buddyID == plannerID, "weekday brief: Canvas work goes to the Planner")
+    check(draft?.buddyID == nil, "weekday brief: no buddy named, so it is Wisp's own job")
 }
 
 do {
@@ -78,7 +78,7 @@ do {
     } else {
         check(false, "every morning: askBuddy action")
     }
-    check(draft?.buddyID == researcherID, "every morning: summarize goes to the researcher")
+    check(draft?.buddyID == nil, "every morning: no buddy is guessed")
 }
 
 do {
@@ -112,7 +112,7 @@ do {
 do {
     let draft = draftOf(parse("when a new Canvas assignment shows up tell me"))
     check(draft?.trigger == .event(.newCanvasItem), "new Canvas assignment: newCanvasItem event")
-    check(draft?.buddyID == plannerID, "new Canvas assignment: the Planner owns it")
+    check(draft?.buddyID == nil, "new Canvas assignment: no buddy is guessed")
 }
 
 do {
@@ -216,14 +216,13 @@ do {
 }
 do {
     let draft = draftOf(parse("every weekday at 8 tell me a fun fact", buddies: []))
-    check(draft?.buddyID == nil, "no buddies: owner left for the store")
+    check(draft?.buddyID == nil, "no buddies: no owner")
     check(!(draft?.uncertainFields.contains(.buddy) ?? true), "no buddies: not flagged")
 }
 do {
     let draft = draftOf(parse("every weekday at 8 tell me a fun fact"))
-    check(draft?.buddyID == brieferID, "no clue: the Briefer is the fallback")
-    check(draft?.uncertainFields.contains(.buddy) == true, "a guessed owner among several is highlighted")
-    check(draft?.isReadyToSave == true, "a guessed owner does not block saving")
+    check(draft?.buddyID == nil && draft?.uncertainFields.contains(.buddy) == false, "no buddy named: none is picked or asked about")
+    check(draft?.isReadyToSave == true, "a job without a buddy can be saved")
 }
 
 // MARK: - Validation
@@ -270,6 +269,8 @@ check(Set(AutomationTemplates.all.map(\.id)) == Set(AutomationTemplateID.allCase
 for template in AutomationTemplates.all {
     let draft = AutomationDraft(template: template, buddyID: plannerID)
     let problems = draft.makeAutomation(id: UUID(), now: now).validationProblems()
+    let ownDraft = AutomationDraft(template: template, buddyID: nil)
+    check(!ownDraft.outputs.isEmpty && !ownDraft.outputs.contains(.buddyThreadMessage), "template \(template.id.rawValue) without a buddy still has somewhere to answer")
     if template.requiredBlanks.isEmpty {
         check(problems.isEmpty, "template \(template.id.rawValue) is valid as shipped (\(problems))")
         check(draft.isReadyToSave, "template \(template.id.rawValue) is ready to save")

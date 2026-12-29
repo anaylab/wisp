@@ -21,6 +21,7 @@ struct WispWindowView: View {
     @ObservedObject var metricsRecorder: PerfMetricsRecorder
     @ObservedObject var router: WispWindowRouter
     @ObservedObject private var advancedFeatures = WispAdvancedFeaturesPreference.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pageTransition: AnyTransition {
@@ -41,6 +42,7 @@ struct WispWindowView: View {
                 // The page sits in its own inset rounded panel on the window's surface, as in OpenBot.
                 VStack(spacing: 0) {
                     contentTopBar
+                    BuddyToJobBanner()
                     // Each page gets its own identity so switching pages crossfades
                     // with a small lift instead of swapping in place.
                     ZStack {
@@ -65,7 +67,16 @@ struct WispWindowView: View {
         // Turning Advanced off while on a Brain page moves the window
         // to Settings instead of leaving a hidden page on screen.
         .onChange(of: advancedFeatures.isEnabled) { _, _ in
-            router.reconcileWithAdvancedSetting()
+            router.reconcileWithVisibleSections()
+        }
+        // Buddies may have been hidden (a new install) after the router picked its first page.
+        .onAppear { router.reconcileWithVisibleSections() }
+        .onChange(of: buddiesPreference.isHidden) { _, isHidden in
+            // Hiding them shows what they became.
+            if isHidden { router.select(.automations) } else { router.reconcileWithVisibleSections() }
+        }
+        .sheet(isPresented: $router.isBuddyReviewPresented) {
+            BuddyToJobReviewView { router.isBuddyReviewPresented = false }
         }
     }
 
@@ -110,12 +121,14 @@ struct WispWindowView: View {
             AutomationsHubView()
         case .canvas:
             // The old Jobs page, kept whole: Canvas feed link, daily checklist
-            // and study blocks. Automations the Planner buddy owns run on it.
+            // and study blocks. The Canvas and checklist jobs show their part of it too.
             JobsTab()
         case .workflows:
             WorkflowsPage()
         case .study:
             StudyPage()
+        case .pastBuddyChats:
+            PastBuddyChatsPage()
         case .routines:
             RoutinesTab(companionManager: companionManager)
         case .timeline:

@@ -5,7 +5,7 @@
 //  Today's "Next up" tile: everything Wisp will do on its own later and when each runs --
 //  automations, buddies that still keep their own schedule, and scheduled workflows -- merged by
 //  `WispScheduledPolicy` into one soonest-first list. Shows the next three; "Show all" opens the
-//  rest grouped Today / Tomorrow / Later. Tapping the tile opens the Automations page.
+//  rest grouped Today / Tomorrow / Later. Tapping the tile opens the Jobs page.
 //
 
 import SwiftUI
@@ -13,6 +13,7 @@ import SwiftUI
 struct AutomationNextRunsTile: View {
     @ObservedObject private var automationEngine = AutomationEngine.shared
     @ObservedObject private var buddyStore = BuddyStore.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
     @ObservedObject private var workflowStore = WorkflowStore.shared
 
     /// The tile is small; "Show all" expands it.
@@ -30,7 +31,7 @@ struct AutomationNextRunsTile: View {
                 nextRun: upcomingRun.date
             )
         }
-        let buddyItems: [WispScheduledItem] = buddyStore.buddies.compactMap { buddy in
+        let buddyItems: [WispScheduledItem] = buddyStore.shownBuddies.compactMap { buddy in
             guard buddy.schedule.isRepeating, let nextRun = buddy.nextScheduledRunAt else { return nil }
             return WispScheduledItem(
                 id: "buddy-\(buddy.id.uuidString)", source: .buddy, title: buddy.name, buddyID: buddy.id, nextRun: nextRun
@@ -96,7 +97,7 @@ struct AutomationNextRunsTile: View {
             Text("Nothing scheduled")
                 .font(WispFont.bodyMedium)
                 .foregroundStyle(WispColor.textPrimary)
-            Text("Add one from Automations.")
+            Text("Add one from Jobs.")
                 .font(WispFont.callout)
                 .foregroundStyle(WispColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -126,7 +127,7 @@ struct AutomationNextRunsTile: View {
 
     @ViewBuilder
     private func ownerFace(for scheduledItem: WispScheduledItem) -> some View {
-        if let buddyID = scheduledItem.buddyID, let buddy = buddyStore.buddy(withID: buddyID) {
+        if let buddy = buddyStore.shownBuddy(withID: scheduledItem.buddyID) {
             BuddyAvatar(colorIndex: buddy.colorIndex, size: 24)
         } else {
             Image(systemName: scheduledItem.source == .workflow ? "point.3.connected.trianglepath.dotted" : "sparkles")

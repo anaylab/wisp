@@ -69,6 +69,9 @@ nonisolated struct AutomationRunRecord: Codable, Identifiable, Equatable, Sendab
     /// A failure that was not the automation's fault (the internet dropped mid-run, Wisp quit
     /// mid-run), so it does not count toward `AutomationFailurePausePolicy`. Nil = counts.
     var failureDoesNotCountTowardPause: Bool?
+    /// The cloud provider that wrote `resultText`; nil for this Mac, and for records from before
+    /// this was kept. Decides which later runs may see it (`AutomationCloudPrivacy.mayReuseResult`).
+    var resultProviderID: String?
 
     init(
         id: UUID = UUID(),
@@ -229,7 +232,12 @@ nonisolated enum AutomationAttentionPolicy {
 
 /// When a finished run posts a notification.
 nonisolated enum AutomationNotificationDecision {
-    static func shouldPost(outcome: AutomationRunOutcome, outputs: [AutomationOutput], policy: AutomationNotifyPolicy) -> Bool {
+    static func shouldPost(
+        outcome: AutomationRunOutcome, outputs: [AutomationOutput], policy: AutomationNotifyPolicy,
+        waitingApprovalCount: Int = 0
+    ) -> Bool {
+        // A saved action expires, so it is worth a notification whatever else the run did.
+        if waitingApprovalCount > 0 { return policy != .never }
         let hasNotificationOutput = outputs.contains(.notification)
         switch outcome {
         case .succeeded:

@@ -38,6 +38,11 @@ let approvals = (0..<5).map { entry("a\($0)", .approval, Double($0)) } + [entry(
 let approvalLayout = WispInboxPolicy.layout(of: approvals)
 check(approvalLayout.shownIDs.count == 5 && approvalLayout.hiddenCount == 1, "approvals were \(approvalLayout)")
 
+// A full waiting list (10 saved actions) is shown whole, above everything else.
+let savedActions = (0..<10).map { entry("held\($0)", .approval, 80_000 + Double($0)) }
+let savedLayout = WispInboxPolicy.layout(of: many + savedActions)
+check(savedLayout.shownIDs == savedActions.map(\.id), "saved actions were \(savedLayout)")
+
 // Empty and zero limit.
 check(WispInboxPolicy.layout(of: []).shownIDs.isEmpty, "empty")
 check(WispInboxPolicy.layout(of: many, visibleLimit: 0).hiddenCount == 6, "zero limit")

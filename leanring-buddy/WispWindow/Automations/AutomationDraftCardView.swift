@@ -23,7 +23,13 @@ struct AutomationDraftCardView: View {
     @State private var testResult: AutomationTestResult?
     @State private var isTesting = false
 
+    @State private var isModelEditorOpen = false
+    @State private var isToolsEditorOpen = false
+    @State private var isApprovalEditorOpen = false
+
     @ObservedObject private var buddyStore = BuddyStore.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
+    @ObservedObject private var jobNotes = AutomationNotes.store
 
     init(
         draft: AutomationDraft,
@@ -44,6 +50,8 @@ struct AutomationDraftCardView: View {
             nameAndInstruction
             chipRow
             notesBlock
+            threadNote
+            filesRow
             cloudDataBlock
             if let testResult {
                 testResultBlock(testResult)
@@ -94,20 +102,10 @@ struct AutomationDraftCardView: View {
                     }
                 }
             } else {
-                Text(actionDescription)
+                Text(AutomationDisplayText.actionDetail(draft.action))
                     .font(WispFont.callout)
                     .foregroundStyle(WispColor.textSecondary)
             }
-        }
-    }
-
-    private var actionDescription: String {
-        switch draft.action {
-        case .syncCanvas: return "Checks your Canvas feed and keeps the Wisp calendar in step. No model involved."
-        case .buildDailyChecklist: return "Builds today's tick-off list in Reminders. No model involved."
-        case .proposeStudyBlocks: return "Finds free time for study blocks and asks before booking any."
-        case .replayLearnedShortcut: return "Replays a shortcut you saved, with the values it was saved with. No model involved."
-        case .askBuddy: return ""
         }
     }
 
@@ -147,14 +145,58 @@ struct AutomationDraftCardView: View {
                 AutomationOutputEditor(outputs: outputsBinding)
             }
 
-            AutomationChipButton(
-                fieldTitle: "Who",
-                valueText: ownerName,
-                symbolName: "person.crop.circle",
-                isUncertain: draft.uncertainFields.contains(.buddy),
-                isEditorOpen: openBinding(for: .buddy)
-            ) {
-                AutomationBuddyEditor(buddyID: buddyBinding)
+            if !buddiesPreference.isHidden {
+                AutomationChipButton(
+                    fieldTitle: "Who",
+                    valueText: ownerName,
+                    symbolName: "person.crop.circle",
+                    isUncertain: draft.uncertainFields.contains(.buddy),
+                    isEditorOpen: openBinding(for: .buddy)
+                ) {
+                    AutomationBuddyEditor(buddyID: buddyBinding)
+                }
+            }
+
+            if case .askBuddy = draft.action {
+                AutomationChipButton(
+                    fieldTitle: "Model",
+                    valueText: AutomationDisplayText.modelSummary(settings),
+                    symbolName: "cpu",
+                    isUncertain: settings.modelProblem != nil,
+                    isEditorOpen: $isModelEditorOpen
+                ) {
+                    AutomationModelEditor(modelChoice: modelBinding)
+                }
+
+                AutomationChipButton(
+                    fieldTitle: "Tools",
+                    valueText: BuddyToolAccessPolicy.summary(of: settings.toolAccess),
+                    symbolName: "wrench.and.screwdriver",
+                    isEditorOpen: $isToolsEditorOpen
+                ) {
+                    BuddyToolAccessEditor(
+                        toolAccess: toolAccessBinding,
+                        modelSendsDataOffThisMachine: cloudProvider != nil,
+                        startsExpanded: true
+                    )
+                }
+
+                AutomationChipButton(
+                    fieldTitle: "May do",
+                    valueText: AutomationDisplayText.approvalLevelTitle(approvalLevelBinding.wrappedValue),
+                    symbolName: "hand.raised",
+                    isEditorOpen: $isApprovalEditorOpen
+                ) {
+                    AutomationApprovalLevelEditor(
+                        approvalLevel: approvalLevelBinding,
+                        isStartedByUser: draft.trigger == .manual,
+                        hasNothingToAskAbout: !HeldActionPolicy.toolNamesThatCanWait.contains {
+                            BuddyToolAccessPolicy.isPermitted(
+                                toolNamed: $0, access: settings.toolAccess, modelSendsDataOffThisMachine: cloudProvider != nil
+                            )
+                        }
+                    )
+                }
             }
 
             AutomationChipButton(
@@ -170,8 +212,7 @@ struct AutomationDraftCardView: View {
     }
 
     private var ownerName: String {
-        guard let buddyID = draft.buddyID, let buddy = buddyStore.buddy(withID: buddyID) else { return "Choose for me" }
-        return buddy.name
+        ownerBuddy?.name ?? "Wisp"
     }
 
     // MARK: - Notes (why a chip is highlighted)
@@ -202,36 +243,91 @@ struct AutomationDraftCardView: View {
 
     // MARK: - "This leaves your Mac"
 
-    /// Whether a private source would be read by a model that runs off this Mac. The engine
-    /// refuses that unless the user said yes here, so the card asks plainly.
-    private var sourceWouldLeaveThisMac: Bool {
-        guard AutomationCloudPrivacy.readsPrivateDataForModel(source: draft.source, trigger: draft.trigger, action: draft.action) else { return false }
-        let ownerBuddy = draft.buddyID.flatMap { buddyStore.buddy(withID: $0) }
-        let ownerSendsDataOffMachine = ownerBuddy?.modelChoice?.sendsDataOffThisMachine
-            ?? BuddyChatProviderSelection.current.sendsScreenshotsOffThisMachine
-        return ownerSendsDataOffMachine
+    private var ownerBuddy: WispBuddy? {
+        draft.buddyID.flatMap { buddyStore.buddy(withID: $0) }
     }
 
+    /// What the job would run with if saved now.
+    private var settings: ResolvedAutomationSettings {
+        AutomationSettingsResolver.resolve(draft.settings, buddy: ownerBuddy)
+    }
+
+    private var cloudProvider: BuddyChatProviderKind? {
+        settings.cloudProvider(wispProvider: BuddyChatProviderSelection.current)
+    }
+
+    private var readsPrivateData: Bool {
+        AutomationCloudPrivacy.readsPrivateDataForModel(source: draft.source, trigger: draft.trigger, action: draft.action)
+    }
+
+    private var hasNotes: Bool {
+        guard case .askBuddy = draft.action, let existingAutomationID else { return false }
+        return !jobNotes.facts(ofBuddyWithID: existingAutomationID).isEmpty
+    }
+
+    private var hasFiles: Bool { AutomationDisplayText.filesSummary(draft.settings) != nil }
+
+    /// The files picked for this job when Buddies were hidden. It can give them up here.
+    @ViewBuilder
+    private var filesRow: some View {
+        if case .askBuddy = draft.action, let filesSummary = AutomationDisplayText.filesSummary(draft.settings) {
+            HStack(spacing: 8) {
+                Text("Can read \(filesSummary)")
+                    .font(WispFont.callout)
+                    .foregroundStyle(WispColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Stop") {
+                    draft.settings?.filesBuddyID = nil
+                    testResult = nil
+                }
+                .buttonStyle(WispPillButtonStyle(isProminent: false))
+                .controlSize(.small)
+                .pointerCursor()
+                .accessibilityLabel("Stop letting it read these files")
+            }
+        }
+    }
+
+    /// The private things this job would send, named for the card.
+    private var privateDataSummary: String {
+        var parts: [String] = []
+        if readsPrivateData {
+            parts.append(draft.source.isSensitiveForCloudModels
+                ? AutomationDisplayText.sourceSummary(draft.source)
+                : "What starts it, or the clipboard")
+        }
+        if hasNotes { parts.append(parts.isEmpty ? "This job's notes" : "this job's notes") }
+        if hasFiles { parts.append(parts.isEmpty ? "This job's files" : "this job's files") }
+        return parts.joined(separator: " and ")
+    }
+
+    /// Asked per provider: the engine refuses the source, and leaves out the notes, until the user
+    /// has said yes to this one.
     @ViewBuilder
     private var cloudDataBlock: some View {
-        if sourceWouldLeaveThisMac {
+        if let cloudProvider, readsPrivateData || hasNotes || hasFiles {
+            let isAllowed = AutomationCloudPrivacy.isAcknowledged(draft.acknowledgedProvider, forProviderID: cloudProvider.rawValue)
             VStack(alignment: .leading, spacing: 6) {
                 Label("This leaves your Mac", systemImage: "icloud.and.arrow.up")
                     .font(WispFont.bodyMedium)
                     .foregroundStyle(WispColor.warningText)
-                Text("\(draft.source.isSensitiveForCloudModels ? AutomationDisplayText.sourceSummary(draft.source) : "What starts it, or the clipboard") would be sent to \(ownerName)'s cloud model each run.")
+                Text("\(privateDataSummary) would go to \(cloudProvider.displayName) each run.")
                     .font(WispFont.callout)
                     .foregroundStyle(WispColor.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Toggle("Allow this", isOn: Binding(
-                    get: { draft.acknowledgedSourceLeavesMac == true },
-                    set: { draft.acknowledgedSourceLeavesMac = $0 }
+                    get: { isAllowed },
+                    set: { isNowAllowed in
+                        draft.acknowledgedProvider = isNowAllowed ? cloudProvider.rawValue : nil
+                        draft.acknowledgedSourceLeavesMac = isNowAllowed
+                    }
                 ))
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .pointerCursor()
-                if draft.acknowledgedSourceLeavesMac != true {
-                    Text("Until you allow it, runs skip this source.")
+                if !isAllowed {
+                    Text(readsPrivateData ? "Until you allow it, this job won't run." : "Until you allow it, it runs without them.")
                         .font(WispFont.caption)
                         .foregroundStyle(WispColor.textTertiary)
                 }
@@ -239,6 +335,19 @@ struct AutomationDraftCardView: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(WispColor.warning.opacity(0.10)))
+        }
+    }
+
+    /// Why "Buddy's thread" won't do anything as the job is set up now.
+    @ViewBuilder
+    private var threadNote: some View {
+        if !buddiesPreference.isHidden, case .askBuddy = draft.action, draft.outputs.contains(.buddyThreadMessage),
+           !AutomationSettingsResolver.sharesProvider(settings: settings, buddy: ownerBuddy, wispProvider: BuddyChatProviderSelection.current) {
+            Text(ownerBuddy.map { "\($0.name) uses a different model, so the answer won't go in its chat." }
+                 ?? "Pick a buddy under Who to file the answer in its chat.")
+                .font(WispFont.callout)
+                .foregroundStyle(WispColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -287,10 +396,11 @@ struct AutomationDraftCardView: View {
     }
 
     private func runTest() {
-        let draftToTest = draft
+        var draftToTest = draft
+        if buddiesPreference.isHidden { draftToTest.outputs.removeAll { $0 == .buddyThreadMessage } }
         isTesting = true
         Task {
-            let result = await AutomationEngine.shared.testRun(draftToTest)
+            let result = await AutomationEngine.shared.testRun(draftToTest, existingAutomationID: existingAutomationID)
             testResult = result
             isTesting = false
         }
@@ -389,7 +499,54 @@ struct AutomationDraftCardView: View {
     }
 
     private var buddyBinding: Binding<UUID?> {
-        Binding(get: { draft.buddyID }, set: { draft.buddyID = $0; markResolved(.buddy) })
+        Binding(get: { draft.buddyID }, set: { newBuddyID in
+            guard newBuddyID != draft.buddyID else { return }
+            // A new buddy brings its own model and limits, shown in the chips beside it. Going back
+            // to Wisp keeps what's there, so it never loosens a limit by itself.
+            var updatedSettings = ownSettings
+            draft.buddyID = newBuddyID
+            if let ownerBuddy {
+                updatedSettings.setModelChoice(ownerBuddy.modelChoice)
+                updatedSettings.setToolAccess(ownerBuddy.toolAccess)
+            }
+            draft.settings = updatedSettings
+            markResolved(.buddy)
+        })
+    }
+
+    /// The draft's settings, filled in from the buddy the first time one part is changed so the
+    /// other part isn't lost.
+    private var ownSettings: AutomationJobSettings {
+        draft.settings ?? ownerBuddy.map(AutomationSettingsResolver.settings(ofBuddy:)) ?? AutomationJobSettings()
+    }
+
+    private var modelBinding: Binding<BuddyModelChoice?> {
+        Binding(get: { settings.modelChoice }, set: { newModelChoice in
+            var updatedSettings = ownSettings
+            updatedSettings.setModelChoice(newModelChoice)
+            draft.settings = updatedSettings
+            testResult = nil
+        })
+    }
+
+    private var toolAccessBinding: Binding<BuddyToolAccess?> {
+        Binding(get: { settings.toolAccess }, set: { newToolAccess in
+            var updatedSettings = ownSettings
+            updatedSettings.setToolAccess(newToolAccess)
+            draft.settings = updatedSettings
+            testResult = nil
+        })
+    }
+
+    private var approvalLevelBinding: Binding<AutomationApprovalLevel> {
+        Binding(get: {
+            AutomationSettingsResolver.approvalLevel(settings: draft.settings, trigger: draft.trigger)
+        }, set: { newLevel in
+            var updatedSettings = ownSettings
+            updatedSettings.approvalLevel = newLevel
+            draft.settings = updatedSettings
+            testResult = nil
+        })
     }
 
     private var notifyBinding: Binding<AutomationNotifyPolicy> {

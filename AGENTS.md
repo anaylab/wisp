@@ -312,28 +312,70 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   `BuddyGreetingPolicy` picks the day's buddy (stable per day, Briefer favoured) for Today's greeting; `ChecklistStreak` remembers only day
   keys of fully finished checklists; `PlayfulCelebration` is the squish/burst, shown only when Playful is on. The working buddy's character
   sits in the notch's left flank and its face marks each NEW result.
-- **Automations** (`Automations/`, `WispWindow/Automations/`, `docs/fun-glass-buddies-automations-plan.md`, `docs/fun-glass-contracts.md`):
-  one model replaces Routines, buddy jobs and the Jobs page. `Automation` = **Trigger → Source → Action → Output → Notify**, owned by a buddy.
+- **Automations, called "Jobs" on screen** (`Automations/`, `WispWindow/Automations/`, `docs/fun-glass-buddies-automations-plan.md`, `docs/fun-glass-contracts.md`):
+  one model replaces Routines, buddy jobs and the Jobs page. `Automation` = **Trigger → Source → Action → Output → Notify**, optionally with a buddy (none = plain Wisp; none is ever picked for the user).
   Triggers: `schedule` (once/daily/weekdays/weekly/monthly, `AutomationSchedule`: next run, DST, a missed slot runs once), `event` (new Canvas
   item, meeting starting in N minutes, screen text appears via the watchers, file dropped in a folder) or `manual` (button, notch chip, routine
   digit). Sources: nothing, today's calendar, Canvas deadlines, Reminders, clipboard, screen text, folder files. Actions: ask the buddy,
   sync Canvas, build the daily checklist, propose study blocks (the last three are views onto `JobsEngine`, which keeps its own timers; the
   engine never schedules them twice), or **replay a learned shortcut** (`.replayLearnedShortcut(shortcutID:)`, no model, the values it was saved with; promoted from
-  Settings → Agent → Learned shortcuts → Make automation…; a scheduled or event trigger needs every step to be one that never asks, via
+  Settings → Agent → Learned shortcuts → Make job…; a scheduled or event trigger needs every step to be one that never asks, via
   `AutomationToolPolicy.permitsRecordedShortcutStepInUnattendedRun`, so today only music play/pause qualifies and the rest become buttons). Outputs: notch card, Reminders checklist, Calendar block, notification, buddy-thread message, spoken line.
-  **Three setup paths, one editable draft card** (`AutomationDraftCardView`, chips for trigger/source/output/buddy/notify, Test run, Save):
+  **Three setup paths, one editable draft card** (`AutomationDraftCardView`, chips for trigger/source/output/buddy/model/tools/notify, Test run, Save):
   (1) **Say it** — `AutomationDraftParser` is deterministic first (the 3B model is weak at this); only when unsure may a model fill the card,
   and it never runs anything; (2) **Template gallery** (`AutomationTemplates`: Morning brief, Canvas deadlines, Daily checklist, Weekly review,
-  Meeting prep, Focus block, Study plan, Screen watch); (3) **Save as automation** on a History answer. `AutomationStore` keeps
+  Meeting prep, Focus block, Study plan, Screen watch); (3) **Save as job** on a History answer. `AutomationStore` keeps
   `automations.json` and `automation-runs.json` (run records: status, capped result text, failure reason, 30 days; 0600) under
   `~/Library/Application Support/Wisp/`; failures surface in Today's "Needs you", next runs in a Today tile. `AutomationEngine` (30s clock,
   one run per automation at a time, injected `AutomationEngineDependencies`; real adapters in `AutomationLiveWiring`, run entry
   `CompanionManager.startAutomationRun`). **Safety**: a scheduled/event/test run is unattended and gets only tools that never prompt
   (`AutomationToolPolicy`; outward-facing tools are absent, not gated) and never auto-approves; `calendarBlock` always asks; source data is
-  fenced as DATA; a cloud-model buddy gets private sources only after the card showed "this leaves your Mac"
-  (`acknowledgedSourceLeavesMac`); a Test run reads but writes nothing. **Migration** (`AutomationMigration` pure + `AutomationMigrationRunner`)
+  fenced as DATA; a job on a cloud model gets private sources only after the card showed "this leaves your Mac" **for that provider**
+  (`acknowledgedProvider`; another provider asks again; the older `acknowledgedSourceLeavesMac` no longer counts); a Test run reads but writes nothing. **Migration** (`AutomationMigration` pure + `AutomationMigrationRunner`)
   reads Routines, buddy jobs and the Jobs Canvas/checklist once into automations by `legacyOrigin` (incremental, old stores untouched, a
   deleted automation does not return); a migrated routine's digit still fires through `RoutineStore`.
+  **Jobs page** (`AutomationsHubView`, stage 1 of `docs/one-assistant-jobs-plan.md`): only the words on screen say "job"; types, files and
+  `automations.json` keep "automation". `JobListPolicy` (pure) puts each one in exactly one group: **Needs you** (`AutomationEngine.needsYou`, or
+  paused by Wisp after failures; dismissing sends it back to its own group), **Runs on its own** (soonest first, then events, then paused) or
+  **When you ask** (manual, with a Run button). **Always delete through `AutomationEngine.delete`**, never the store alone: it also turns off the
+  buddy's own repeat (`BuddyStore.turnOffScheduleOfDeletedJob`), which would otherwise run the job again after a relaunch, and JobsEngine's
+  Canvas or checklist switch when no other automation uses it. Tested by `Tests/JobsPage`, `Tests/AutomationEngine` and
+  `Tests/AgentRuntimeIntegration/DeletedJobTests.swift`.
+  **A job owns its settings** (stage 2): `Automation.settings` (`AutomationJobSettings`, plain values) holds its model and tool limits.
+  `AutomationSettingsResolver` is the only reader: the job's own, else its buddy's (a job saved before it had any), else Wisp's. Present settings
+  are complete, so nil inside means "same as Wisp" / "no limit", never "ask the buddy"; an unknown saved provider fails the run instead of
+  falling back. `AutomationRunToolkit` builds both kinds of run's tools from them. `AutomationSettingsCopier` copies model, limits and notes from
+  buddies once at launch, and again in `BuddyStore.willDeleteBuddy` for a job still without settings; it backs up to
+  `automations.before-job-settings.json`, records in `job-settings-copied.json`, and never edits a buddy. A job saved with a buddy takes a copy of its
+  settings (`AutomationStore.buddySettingsProvider`). `allowedActions` is **stored only**; `.allowListed` acts as Ask me.
+  **What a job may do** (stage 3; "May do" on the edit card): `AutomationSettingsResolver.approvalLevel`, **Only read** (default for a job that
+  runs on its own; read-only tools even when run by hand) or **Ask me** (default for a manual job; the usual card when run by hand).
+  **Approvals that wait**: with Ask me, an unattended run may also call `send_imessage` and `create_reminder`, and only those exact names
+  (`HeldActionPolicy.toolNamesThatCanWait`; never deletes, payments, shortcuts, clicks or browser tasks). The run's own
+  `HoldingToolPermissionBroker` (`AgentRunToolkit.permissionBroker`) saves the *prepared* input to `held-actions.json` (0600) instead of asking,
+  and the model is told "Saved for approval. Not done." (`Decision.held`, not a refusal). `HeldActionCard` shows it in Today's Needs you and on the
+  job: Allow, edit the words only (`EditableConfirmationFields`), or No with a note that joins the job's notes. **Clicks only**; a spoken yes never
+  answers one. `HeldActionApprover` re-checks the job, its limits and the tool's fingerprint, then `HeldActionStore.beginRunning` writes "running" to
+  disk **before** handing out a one-use `HeldActionTicket`, the only thing `AgentToolRegistry.runHeldAction` accepts. A quit midway reads "This may
+  have happened" and is never retried. 24 h or the action's own time, 3 per run, 10 in total, identical ones merged; the input is deleted once
+  resolved and only the outcome is kept. A cloud run isn't told which contacts matched. A Test run saves nothing. Tested by `Tests/HeldActions` and
+  `Tests/AgentRuntimeIntegration/HeldActionFlowTests.swift`.
+  **Context**: a run also gets the job's notes (`job-notes/<id>.md`, `AutomationNotes`; only the user edits them) and its last successful answer, fenced as data.
+  Notes need the same per-provider yes; an answer reaches a cloud model only if that provider wrote it (`AutomationRunRecord.resultProviderID`).
+  A run uses its buddy's chat, notes and files only when both are on the same provider. Tested by
+  `Tests/AgentRuntimeIntegration/JobSettingsTests.swift` and `Tests/AutomationEngine`.
+  **Hiding Buddies** (stage 4): `WispBuddiesPreference` (`wisp.buddies.hidden`) takes them out of the window, notch and menu bar. Two things turn
+  it on: confirming the one-time review (`BuddyToJobReviewView`, offered by `BuddyToJobBanner` and by the Buddies switch in Settings), or a new
+  install (`BuddyStore.start`). `BuddyToJob` (pure) writes the review and the edits; `BuddyToJobRunner.convert` backs up to
+  `automations.before-hiding-buddies.json`, makes a job for a repeating buddy that has none, copies settings, applies the choices, reads the file
+  back and only then hides. **It never edits or deletes a buddy**; converted jobs are listed in `buddies-to-jobs.json`, so a second run changes
+  nothing. While hidden: a job runs as Wisp (titled "Job · name", no persona, chat or buddy notes) with its own settings, may read a buddy's files
+  only if given them (`AutomationJobSettings.filesBuddyID`, and a cloud model still needs the job's yes), and `BuddyStore.runDueBuddies` starts
+  nothing. Saved jobs keep `buddyID` and `.buddyThreadMessage`, so the switch brings everything back. UI asks `BuddyStore.shownBuddy(withID:)` /
+  `shownBuddies`, never `buddies`, for anything on screen. The Buddies section becomes Jobs + Workflows, Study is its own section, Canvas setup
+  sits in its job (`JobsTab(part:)`) and in Connections, and **Past buddy chats** (`PastBuddyChatsPage`, read-only) is in History (Settings
+  while Advanced is off). Workflow buddy steps read "Ask Wisp" but still run with that buddy's settings until stage 5. Tested by `Tests/BuddyToJob`
+  and `Tests/AgentRuntimeIntegration/HidingBuddiesTests.swift`.
 - **Study mode** (`Study/`, `WispWindow/Study/`, `docs/study-mode-plan.md`): a Pomodoro-style focus timer on its own **Study** page (sidebar
   destination beside Canvas, menu bar item showing time left). Setup: a draggable dial (5-120 min, snaps to 5), presets (Classic 25/5, Deep 50/10,
   Sprint 15/3, Marathon 90/20), rounds, a goal line and what to hold back. `StudySession` (pure, `StudyModel.swift`) is the state machine: dates are
@@ -360,7 +402,7 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   (`WispWindowRouter.presentAutomationDraft`) instead of a model turn; biased toward not matching, "remind me in 10 minutes"/timers stay with
   `FastCommandRouter`. `FirstRunSetupFlow` (`FirstRun/`, once, flag in `WispFirstRunState`, "Run setup again" in Settings → General) is four
   skippable steps over Today: theme, Planner personality, Canvas link (optional), up to three templates; nothing is on until tapped. The menu
-  bar gains New Automation…; nothing else.
+  bar gains New Job…; nothing else.
 - **Buddies**: named, coloured agents that each own one job, listed under
   BUDDIES in the notch chat's sidebar (+ to summon). `BuddyStore` (`~/Library/Application
   Support/Wisp/buddies.json`) holds identity (name from `BuddyNameGenerator` — subject + role word,
@@ -523,7 +565,7 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   tool group ("Other buddies"), and only offered when there is at least one peer and the buddy's allow-list permits it.
   **Workflows** (translated from OpenBot's workflow canvas; `Workflows/Workflow.swift` + `WorkflowEditing.swift` pure and tested by `Tests/Workflows`, `WispWindow/Workflows/*` the canvas): a rail tab opens a canvas of nodes — **trigger, prompt, buddy, condition, approval, output**, plus **text** and **sticky notes** for people — joined by edges. Same rules as OpenBot's table: a port-type table decides which connections can exist (nothing feeds a trigger, an output sends nothing on, annotations are not steps, only a condition has yes/no branches, no duplicates), loops are found by the same iterative depth-first walk and drawn back under their nodes, undo/redo keeps 100 steps with a drag as one step, snap is 8px, zoom 25–200% in 1.2 steps around the pointer with fit, and the dot grid is OpenBot's (1px dots, the world step doubling as you zoom out). Pan with two-finger scroll or the pan tool, ⌘-scroll or pinch to zoom, drag a header to move, drag an output port to connect, box-select on empty canvas, Delete / ⌘Z / ⇧⌘Z / ⌘D / ⌘A / ⌘0 / arrows. Saved in `workflows.json` (0600). **Running** (`Workflows/WorkflowRun.swift` pure core, tested with a fake executor; `WorkflowRunEngine.swift` the live one): **Run** walks the graph from every trigger and every prompt nothing feeds; each step gets the text its edge carries and hands its output on; a **buddy** step is an ordinary buddy run (`BuddyStore.startGroupRun`, `groupID` = the workflow's id, no earlier conversation, so the buddy's own tool limits, confirmation cards and model apply; it waits up to 2 minutes for a busy buddy), a **condition** asks a buddy "answer yes or no" and follows only that branch (unclear = no), an **approval** is a Wisp alert and a "Stop" ends the run, an **output** notifies or saves `~/Documents/Wisp Workflows/<title> <time>.md`. A loop edge is taken at most 3 times and a run is capped at 60 steps; Stop cancels the buddy run too. "Run from here" is in a node's menu; each node shows running / waiting / done / failed and a one-line output chip under it. A workflow with a schedule trigger can be switched **On schedule** (off by default; checked every 20s, starts at the minute, no catch-up for a missed run). Workflow runs are filed under the workflow's id, so they stay out of a buddy's thread tabs. **Performance rule learned the hard way:** a `Canvas` must resolve a themed colour once per draw (`Color(WispColor.x.resolve(in: context.environment))`) and draw many marks as one `Path` — the dot grid once resolved a dynamic colour per dot and froze Wisp at 100% CPU. And the 40,000pt world layer is an `overlay` on a clear view, never a sized child, or it stretches the layout and pushes the toolbar off-screen.
   **Look: Graphite (default) and flat controls.** `WispTheme.graphite` is OpenBot's palette — a near-black frame (#0D0D0D), a #1A1A1A list panel and page panel, flat greys (#212121 / #2A2A2A / #333), white text, hairline edges, a lavender glint for AI activity — and the first theme that also sets the **neutrals** (`WispThemeNeutrals`: background, surfaces 1–4, text, separator; every other theme leaves them nil and keeps the warm defaults). It prefers dark; its light form is #F5F5F6 / white. Controls are flat everywhere (`WispBevel` is a fill plus a hairline, no lit edge, sheen or shadow; `WispPillButtonStyle` prominent is *inverted* — text colour as fill, window colour as label — neutral is a grey pill with a hairline, destructive a soft red; no lift, squish or tint), and `BuddyAmbientBackground` no longer tints the chat. See `docs/workflows-plan.md` for the next piece.
-  **Window shell (OpenBot's layout)**: three columns on the themed surface — a permanent **icon rail** of destinations (Buddies, Today, Chat, Automations, Canvas, Study; Brain, Routines, History, Connections with Advanced; Settings at the bottom; `WispSidebar.navigationRail`), the **list column** (buddies and groups, search, "+", status footer) in an inset rounded panel that can collapse to characters only, and the page in its own inset rounded panel (`WispWindowView`). The buddy chat's top bar is the buddy's tab (face + name) with its thread tabs and **+**, then its model, Run/Stop, the menu and the details toggle; a buddy's reply is a bubble on the left and the user's a bubble on the right in the same quiet surface (no avatar beside a reply, checked against the installed OpenBot app), and a run's steps fold into one "4 steps  11s ›" line above its reply. The settings panel groups its rows as OpenBot's agent settings does: **Brain** (look & personality, model), **Knows** (memory, files, tools), **Does** (automation, usage, save as template) and **Rules** (notify me).
+  **Window shell (OpenBot's layout)**: three columns on the themed surface — a permanent **icon rail** of destinations (Buddies, Today, Chat, Jobs, Canvas, Study; Brain, Routines, History, Connections with Advanced; Settings at the bottom; `WispSidebar.navigationRail`), the **list column** (buddies and groups, search, "+", status footer) in an inset rounded panel that can collapse to characters only, and the page in its own inset rounded panel (`WispWindowView`). The buddy chat's top bar is the buddy's tab (face + name) with its thread tabs and **+**, then its model, Run/Stop, the menu and the details toggle; a buddy's reply is a bubble on the left and the user's a bubble on the right in the same quiet surface (no avatar beside a reply, checked against the installed OpenBot app), and a run's steps fold into one "4 steps  11s ›" line above its reply. The settings panel groups its rows as OpenBot's agent settings does: **Brain** (look & personality, model), **Knows** (memory, files, tools), **Does** (automation, usage, save as template) and **Rules** (notify me).
   **Sidebar groups and badges** (shape borrowed from OpenBot's agent sidebar; `Buddies/BuddySidebarPolicy.swift` pure, drawn by `WispSidebar`): the buddy list is split into **Needs you** (mood `.waiting`, an approval is pending; the row's time slot becomes an Approve chip), **Pinned**, **Buddies** and a **Hidden** group (`WispBuddy.isHidden`, context menu Hide / Show in List; folded by default, opened by a search). Hiding **pauses** the buddy (phase 6): see **Hidden buddies** below. Groups have collapsible headers (`WispSidebarCollapsedGroups`); the rail shows hairlines instead. Each row wears one badge by precedence (`BuddySidebarPolicy.state`: waiting > working > failed > responded > unread) and a role chip from its specialty. ⌘1–9 count over the visible rows in display order. Tested by `Tests/BuddyThread`.
   **New buddy is one form** (OpenBot's "Create agent"): face, colour dots, name, "what should it do?", Role menu, how it works, schedule/model/tools, **Create**, and three template **Suggestions** underneath that fill the form (`BuddyCreationView.detailsStep`; the old specialty grid step is no longer reached). **Run trace** (`Buddies/RunTrace.swift`, `RunTraceView`): the "4 steps  11s ›" line opens a sheet with duration, step, model-call, tool-call and error counts and every step as a bar on one time axis, slowest marked. The composer's **+** is a menu (Attach files, New thread). A buddy's Memory page opens with "Tell it once. It will remember." and an Add memory button. The group editor is a small sheet like OpenBot's New channel (name, searchable buddy list, Create). Tested by `Tests/BuddyThread`.
   **Buddy templates** (OpenBot's agent templates, `Buddies/BuddyTemplate.swift`, `WispWindow/Buddies/BuddyTemplateViews.swift`): New buddy → **Templates** opens a gallery (search, Daily / Study / Work / On your Mac) of 11 bundled templates plus the ones you saved; a card opens a **review** (what it does, when it runs, what it can use, where it runs — a cloud model is flagged as leaving the Mac) and only **Add buddy** creates it (`BuddyStore.addBuddy(from:)`; a schedule starts at its next due time, "when asked" does not run at once). **Save as template** on a buddy's settings overview stores its setup only (job, role, tone, schedule, colour, tool limits, model — no thread, notes, files or ids) in `buddy-templates.json` (0600, 50 max, same-name save replaces); right-click a saved card to remove it. Unlike OpenBot there is no hosted publish/install-by-link — nothing leaves the Mac; to give a buddy to another person use its Share… file. Bundled templates use only Wisp's own tools (no connected app). Tested by `Tests/AgentRuntimeIntegration/BuddyTemplateTests.swift`.
@@ -1638,11 +1680,19 @@ When the morning banner is built, `BrainMorningSuggestions` (`DynamicIsland/Brai
 | `Automations/AutomationSchedule.swift` | ~480 | Pure schedules: next run (DST-safe), missed-slot rule, plain-words summary. Tested by `Tests/AutomationSchedule`. |
 | `Automations/AutomationDraft.swift` / `AutomationDraftParser.swift` | ~250/~745 | Draft card model and the deterministic "say it" parser (+ model-assist prompt/reply that only fills the card). Tested by `Tests/AutomationDraft`. |
 | `Automations/AutomationTemplates.swift` | ~155 | The eight gallery templates, as data. |
-| `Automations/AutomationStore.swift` / `AutomationRunRecord.swift` | ~300/~255 | Persistence of automations and run history (0600, 30-day retention), default-buddy assignment. |
+| `Automations/AutomationStore.swift` / `AutomationRunRecord.swift` | ~300/~255 | Persistence of automations and run history (0600, 30-day retention); copies a buddy's settings onto a job saved with one. |
 | `Automations/AutomationEngine.swift` | ~1000 | Clock, run rules, `AutomationToolPolicy`, unattended-safe runs, history to "Needs you". Tested by `Tests/AutomationEngine`. |
+| `Automations/AutomationSettingsResolver.swift` | ~120 | Job, then buddy, then Wisp: the model, tool limits and shared-chat rule for a run; `AutomationNotes`. |
+| `Automations/AutomationSettingsCopier.swift` | ~135 | One-time copy of settings and notes from buddies to their jobs, with backup and record. |
+| `Automations/AutomationRunToolkit.swift` | ~75 | The tools a run gets, attended or unattended. |
+| `Automations/HeldAction.swift` | ~125 | An action waiting for the user's OK, its outcome, and `HeldActionPolicy`: what may wait, how long, how many. |
+| `Automations/HeldActionStore.swift` | ~250 | `held-actions.json`: save, expire, start once, resolve. Issues the one-use ticket. |
+| `Automations/HeldActionApproval.swift` | ~140 | The broker that saves instead of asking, and Allow / No later with every check repeated. |
+| `WispWindow/Automations/HeldActionCard.swift` | ~220 | The waiting action's card, on Today and on its job. |
+| `Automations/JobListPolicy.swift` | ~85 | Pure: the Jobs page's three groups, their order, and which run a row reports. Tested by `Tests/JobsPage`. |
 | `Automations/AutomationLiveWiring.swift` | ~515 | Real adapters (model via `startAutomationRun`, EventKit, notifications, notch, JobsEngine, watchers). |
 | `Automations/AutomationMigration.swift` / `AutomationMigrationRunner.swift` | ~170/~125 | Pure plan and one-time runner from Routines, buddy jobs and Jobs. Tested by `Tests/AutomationMigration`. |
-| `WispWindow/Automations/*.swift` | ~3000 | `AutomationsHubView` (say-it box, list, gallery; embedded in Buddies), `AutomationDraftCardView`, chip editors, run history, next-runs tile, template gallery, `BuddyAutomationsSection`, `SaveAsAutomationButton`, display text/support. |
+| `WispWindow/Automations/*.swift` | ~3000 | `AutomationsHubView` (the Jobs page: say-it box, three groups, gallery), `AutomationDraftCardView`, chip editors, run history, next-runs tile, template gallery, `BuddyAutomationsSection`, `SaveAsAutomationButton`, display text/support. |
 | `QuickAdd/AutomationQuickAddPlanner.swift` / `AutomationQuickAddRouter.swift` | ~70/~35 | Pure "is this an automation?" decision and the router that opens the draft card. Tested by `Tests/AutomationQuickAdd`. |
 | `FirstRun/FirstRunSetupFlow.swift` / `WispFirstRunState.swift` | ~305/~40 | The four-step first-run setup and its once-only flag. |
 
@@ -1900,6 +1950,8 @@ running):
 ./Tests/AutomationSchedule/run.sh        # next run, DST, missed slot runs once
 ./Tests/AutomationEngine/run.sh          # engine with fakes: unattended tool policy, approvals, privacy, test runs
 ./Tests/AutomationMigration/run.sh       # routines/buddy jobs/Jobs -> automations, incremental
+./Tests/HeldActions/run.sh               # actions saved for the user's OK: what may wait, limits, expiry, one approval is one run
+./Tests/JobsPage/run.sh                  # Jobs page: each job in exactly one group, order, which run a row reports
 ./Tests/AutomationQuickAdd/run.sh        # quick add: automation vs ordinary question
 ./Tests/CanvasSync/run.sh                # Canvas ICS parsing, diff, study-block planner
 ./Tests/DayChecklist/run.sh              # daily checklist builder: rollover, caps, ordering

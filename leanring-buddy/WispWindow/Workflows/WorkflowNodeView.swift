@@ -50,7 +50,7 @@ struct WorkflowNodeView: View {
             Button("Delete", systemImage: "trash", role: .destructive) { model.selection = [node.id]; model.removeSelection() }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(node.kind.title) node")
+        .accessibilityLabel("\(node.kind.shownTitle) node")
     }
 
     // MARK: Card
@@ -142,8 +142,8 @@ struct WorkflowNodeView: View {
     }
 
     private var headerTitle: String {
-        if node.kind == .buddy, let buddy = selectedBuddy { return buddy.name }
-        return node.kind.title
+        if node.kind == .buddy, let buddy = buddyStore.shownBuddy(withID: selectedBuddy?.id) { return buddy.name }
+        return node.kind.shownTitle
     }
 
     private var selectedBuddy: WispBuddy? {
@@ -237,12 +237,16 @@ struct WorkflowNodeView: View {
     private var buddyMenu: some View {
         Menu {
             ForEach(buddyStore.buddies) { buddy in
-                Button(buddy.name) { model.setField(node.id, "buddyID", to: buddy.id.uuidString) }
+                Button(WispBuddiesPreference.isHiddenNow ? "\(buddy.name)'s settings" : buddy.name) { model.setField(node.id, "buddyID", to: buddy.id.uuidString) }
             }
             if buddyStore.buddies.isEmpty { Text("No buddies yet") }
         } label: {
             HStack(spacing: 6) {
-                if let buddy = selectedBuddy {
+                if WispBuddiesPreference.isHiddenNow {
+                    WispMark(state: .idle, size: 14).frame(width: 20, height: 20)
+                    // The step still runs with that buddy's model and tool limits.
+                    Text(selectedBuddy.map { "\($0.name)'s settings" } ?? "Wisp's settings")
+                } else if let buddy = selectedBuddy {
                     BuddyCharacter(colorIndex: buddy.colorIndex, size: 18, mood: .idle, liveliness: .still)
                         .frame(width: 20, height: 20)
                     Text(buddy.name)
@@ -341,4 +345,10 @@ struct WorkflowNodeView: View {
             }
             .onEnded { _ in model.finishConnection() }
     }
+}
+
+extension WorkflowNodeKind {
+    /// While Buddies are hidden a buddy step reads as asking Wisp. It is saved and run as before.
+    var shownTitle: String { self == .buddy && WispBuddiesPreference.isHiddenNow ? "Ask Wisp" : title }
+    var shownSymbolName: String { self == .buddy && WispBuddiesPreference.isHiddenNow ? "sparkles" : symbolName }
 }

@@ -36,6 +36,8 @@ struct AgentRunToolkit: Sendable {
     var alwaysOffersComposioTools = false
     /// Tools offered on every pass of this run, whatever the request says.
     var additionalTools: [AgentRunTool] = []
+    /// Who is asked before a registry tool that needs approval runs. Nil = the usual card.
+    var permissionBroker: (any ToolPermissionBroker)?
     /// Messages the user sent while this run worked, handed over at each step
     /// (a buddy in steer mode). Called after a pass's tool results are in;
     /// whatever it returns is added beside them, so the next model call sees

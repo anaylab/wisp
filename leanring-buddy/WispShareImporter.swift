@@ -28,7 +28,8 @@ enum WispShareImporter {
     static func add(
         _ bundle: WispShareBundle,
         routineStore: RoutineStore = .shared,
-        buddyStore: BuddyStore = .shared
+        buddyStore: BuddyStore = .shared,
+        automationStore: AutomationStore = .shared
     ) -> Outcome {
         var outcome = Outcome()
 
@@ -47,6 +48,18 @@ enum WispShareImporter {
         }
 
         for sharedBuddy in bundle.buddies ?? [] {
+            // With Buddies hidden a shared one arrives as what it does: a job that runs when asked.
+            if WispBuddiesPreference.isHiddenNow {
+                var settings = AutomationJobSettings()
+                settings.setModelChoice(sharedBuddy.modelChoice)
+                settings.setToolAccess(sharedBuddy.toolAccess)
+                automationStore.add(Automation(
+                    name: WispShareBundleCodec.uniqueName(sharedBuddy.name, avoiding: automationStore.automations.map(\.name)),
+                    buddyID: nil, trigger: .manual, action: .askBuddy(instruction: sharedBuddy.instruction),
+                    createdAt: Date(), settings: settings
+                ))
+                continue
+            }
             // `createBuddy` runs a one-off buddy straight away, so it is made with
             // a repeating placeholder (which waits for its time and isn't run
             // immediately) and then set to run only when asked.
@@ -127,7 +140,7 @@ enum WispShareImporter {
     private static func confirmImport(of bundle: WispShareBundle) -> Bool {
         let alert = NSAlert()
         alert.messageText = "Import \(bundle.itemCount) item\(bundle.itemCount == 1 ? "" : "s")?"
-        alert.informativeText = "From a file someone made. Nothing runs until you run it, and buddies come in with their schedule off."
+        alert.informativeText = "From a file someone made. Nothing runs until you run it, and \(WispBuddiesPreference.isHiddenNow ? "buddies come in as jobs you start" : "buddies come in with their schedule off")."
         alert.addButton(withTitle: "Import")
         alert.addButton(withTitle: "Cancel")
 

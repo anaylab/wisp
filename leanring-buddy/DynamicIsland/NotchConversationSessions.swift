@@ -100,6 +100,18 @@ enum NotchConversationSessionGrouper {
     }
 }
 
+extension AgentTaskRecord {
+    /// The answer as a person should read it, without Wisp's machine tags. An
+    /// answer that was only a spoken line shows that line, and dictated text is
+    /// the user's own words, so it stays exactly as it was typed.
+    var displayedAnswer: String {
+        let storedAnswer = (finalText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.hasPrefix(Self.dictationTitlePrefix) else { return storedAnswer }
+        let cleanedAnswer = AnswerDisplayText.cleaned(storedAnswer)
+        return cleanedAnswer.isEmpty ? AnswerDisplayText.spokenLine(in: storedAnswer) : cleanedAnswer
+    }
+}
+
 /// Cleans a stored answer for display. History keeps the model's raw text,
 /// which still carries Wisp's machine tags — `[POINT:…]`, `[BOX:…]`,
 /// `[SAY:…]`, a trailing `[CARD:{…}]` — that the live notch strips before
@@ -111,6 +123,13 @@ enum AnswerDisplayText {
     /// Separator class written `[\s:]`, never `[:\s]` — ICU reads `[:` as the
     /// start of a POSIX class and the pattern silently fails to compile.
     private static let inlineMachineTagPattern = #"\[(?:POINT|BOX|HIGHLIGHT|ARROW|SAY|TOOL)[\s:][^\]]*\]"#
+
+    /// The words inside the answer's first `[SAY: …]` tag, or "" without one.
+    static func spokenLine(in storedAnswer: String) -> String {
+        guard let tagRange = storedAnswer.range(of: #"\[SAY[\s:][^\]]*\]"#, options: [.regularExpression, .caseInsensitive]) else { return "" }
+        return storedAnswer[tagRange].dropFirst("[SAY".count).dropLast()
+            .trimmingCharacters(in: CharacterSet(charactersIn: ":").union(.whitespacesAndNewlines))
+    }
 
     static func cleaned(_ storedAnswer: String) -> String {
         var cleanedAnswer = storedAnswer
