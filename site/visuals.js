@@ -161,7 +161,6 @@
     if (reduceMotion) { var svg = map.querySelector("svg"); if (svg.pauseAnimations) svg.pauseAnimations(); }
   }
   if (reduceMotion) {
-    Array.prototype.slice.call(document.querySelectorAll(".handoff")).forEach(function (svg) { if (svg.pauseAnimations) svg.pauseAnimations(); });
   }
 
   // ---- Timer tile: counts down in step with its ring (10 seconds standing in for 25 minutes).

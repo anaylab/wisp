@@ -1,32 +1,8 @@
-// The pieces every live replica on the page draws Wisp with: the buddy characters, the
-// single-stroke icons, the ribbon mark, sidebar rows, the window's rail, a pointer, and
-// the rule that keeps a fixed-size canvas sharp at whatever size its frame is.
+// The pieces every live replica on the page draws Wisp with: the single-stroke icons, the
+// ribbon mark, the window's sidebar, a pointer, and the rule that keeps a fixed-size canvas
+// sharp at whatever size its frame is.
 (function () {
-  // Buddies are drawn as small SVG characters in their own colours.
-  var SHAPES = {
-    drop: '<path d="M20 2C26 12 33 19 33 26.5A13 13 0 0 1 7 26.5C7 19 14 12 20 2Z" fill="#3D7CF6"/><ellipse cx="14.5" cy="16" rx="3.6" ry="1.9" fill="#fff" opacity=".4" transform="rotate(-35 14.5 16)"/>',
-    triangle: '<path d="M20 5L36 33H4Z" fill="#F0477F" stroke="#F0477F" stroke-width="3.5" stroke-linejoin="round"/><path d="M20 14L28.5 29.5H11.5Z" fill="#FF9CC0" opacity=".5"/>',
-    circle: '<circle cx="20" cy="21" r="15.5" fill="#8B5CF6"/><ellipse cx="13.5" cy="13" rx="4" ry="2.2" fill="#fff" opacity=".35" transform="rotate(-35 13.5 13)"/>',
-    capsule: '<rect x="9" y="3" width="22" height="34" rx="11" fill="#F5893A"/><ellipse cx="14" cy="10" rx="2.4" ry="3.4" fill="#fff" opacity=".35"/>',
-    cloud: '<g fill="#45BE6B"><circle cx="12.5" cy="23" r="9"/><circle cx="27.5" cy="23" r="9"/><circle cx="20" cy="16" r="10"/><circle cx="20" cy="25" r="10"/></g><ellipse cx="15" cy="11.5" rx="3.5" ry="1.8" fill="#fff" opacity=".35" transform="rotate(-25 15 11.5)"/>',
-    square: '<rect x="5" y="8" width="30" height="26" rx="10" fill="#34BFAE"/><ellipse cx="12" cy="13.5" rx="3.6" ry="1.8" fill="#fff" opacity=".35" transform="rotate(-20 12 13.5)"/>',
-    pebble: '<rect x="3" y="11" width="34" height="21" rx="10.5" fill="#A0643F"/><ellipse cx="11" cy="15" rx="3.6" ry="1.6" fill="#fff" opacity=".3" transform="rotate(-15 11 15)"/>'
-  };
-  var EYE_HEIGHT = { drop: 25, triangle: 26, circle: 21, capsule: 20, cloud: 22, square: 21, pebble: 21 };
-
-  function face(shape) {
-    var y = EYE_HEIGHT[shape];
-    var gap = shape === "triangle" ? 3.4 : 4.6;
-    var ink = "#141428";
-    return '<g class="eyes"><circle cx="' + (20 - gap) + '" cy="' + y + '" r="2.1" fill="' + ink + '"/><circle cx="' + (20 + gap) + '" cy="' + y + '" r="2.1" fill="' + ink + '"/>' +
-      '<circle cx="' + (20 - gap + 0.7) + '" cy="' + (y - 0.7) + '" r=".7" fill="#fff"/><circle cx="' + (20 + gap + 0.7) + '" cy="' + (y - 0.7) + '" r=".7" fill="#fff"/></g>' +
-      '<path class="mouth" d="M' + (20 - 2.4) + " " + (y + 3.6) + " q2.4 2 4.8 0" + '" stroke="' + ink + '" stroke-width="1.4" fill="none" stroke-linecap="round"/>';
-  }
-  function buddy(shape, size, extraClass) {
-    return '<svg class="bud ' + (extraClass || "") + '" width="' + size + '" height="' + size + '" viewBox="0 0 40 40" aria-hidden="true">' + SHAPES[shape] + face(shape) + "</svg>";
-  }
-
-  // The left rail's icons, single strokes like Wisp's own.
+  // Icons, single strokes like Wisp's own.
   var ICONS = {
     people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="16.5" cy="9" r="2.6"/><path d="M15.5 13.2c3 .2 5.5 2.5 5.5 5.8"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
@@ -56,16 +32,6 @@
   }
   var RIBBON = '<svg width="22" height="14" viewBox="0 0 22 14" aria-hidden="true"><path d="M2 12C5 12 6 2 9.5 2S12 12 15.5 12 18 2 20 2" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
 
-
-  function sidebarRow(entry) {
-    return '<div class="wa-row" data-row="' + entry.id + '">' +
-      '<span class="wa-av">' + buddy(entry.shape, 38) + '<span class="wa-ring"></span></span>' +
-      '<span class="wa-row-body"><span class="wa-row-top"><b>' + entry.name + "</b>" +
-      (entry.role ? '<span class="wa-chip">' + entry.role + "</span>" : "") +
-      '<span class="wa-time">' + (entry.time || "") + '</span><span class="wa-unread"></span></span>' +
-      '<span class="wa-row-text">' + entry.text + "</span></span></div>";
-  }
-
   ICONS.play = '<path d="M8 5.5v13l10-6.5-10-6.5Z" fill="currentColor" stroke="none"/>';
   ICONS.more = '<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>';
   ICONS.panel = '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/>';
@@ -87,11 +53,23 @@
   ICONS.star = '<path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7L8.2 13.3l-4-3.7 5.4-.6L12 4Z"/>';
   ICONS.sparkle = '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>';
 
-  // The window's left rail, with the current page lit.
-  function rail(activeName) {
-    return ["people", "sun", "chat", "bolt", "flow", "cap", "timer", "brain", "spark", "history", "plug"].map(function (name) {
-      return '<span class="wa-rail-ic' + (name === activeName ? " on" : "") + '">' + icon(name, 19) + "</span>";
-    }).join("") + '<span class="wa-rail-ic wa-rail-gear">' + icon("gear", 19) + "</span>";
+  ICONS.pencil = '<path d="M12 5H7a3 3 0 0 0-3 3v9a3 3 0 0 0 3 3h9a3 3 0 0 0 3-3v-5"/><path d="m10 14 .6-3L18.5 3.5l2.5 2.5L13 13.4 10 14Z"/>';
+  ICONS.books = '<path d="M5 4v16M9.5 4v16M13.5 5l4.5 14.5"/>';
+
+  // The window's sidebar: four places, past chats by day, and Settings. One row is lit.
+  function sidebar(activeName, pastChats) {
+    function place(name, iconName, hint) {
+      return '<div class="wa-place' + (name === activeName ? " on" : "") + '" data-place="' + name + '">' + icon(iconName, 16) + "<span>" + name + "</span>" +
+        (hint ? "<kbd>" + hint + "</kbd>" : "") + '<i class="wa-attention"></i></div>';
+    }
+    return '<aside class="wa-side">' +
+      place("New chat", "pencil", "⌘N") + place("Search", "search", "⌘K") + place("Jobs", "bolt") + place("Library", "books") +
+      pastChats.map(function (group) {
+        return '<p class="wa-day">' + group.day + "</p>" + group.chats.map(function (chat) {
+          return '<div class="wa-chat' + (chat.isNew ? " is-new" : "") + '">' + chat.title + "</div>";
+        }).join("");
+      }).join("") +
+      '<div class="wa-side-end">' + place("Settings", "gear") + "</div></aside>";
   }
 
   // The macOS pointer, drawn so it stays sharp at any zoom.
@@ -135,7 +113,7 @@
     return text.slice(0, Math.round(text.length * amount));
   }
 
-  window.WispUI = { SHAPES: SHAPES, buddy: buddy, icon: icon, RIBBON: RIBBON, sidebarRow: sidebarRow, rail: rail, POINTER: POINTER,
+  window.WispUI = { icon: icon, RIBBON: RIBBON, sidebar: sidebar, POINTER: POINTER,
     clamp: clamp, between: between, smooth: smooth, along: along, fitCanvas: fitCanvas, streamed: streamed };
 })();
 

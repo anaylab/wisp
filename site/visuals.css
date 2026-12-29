@@ -1,5 +1,5 @@
 /* Visual explanations: the hero's spoken line, the drifting requests, the notch walkthrough,
-   buddies diagrams, the map of the Mac and the animated feature tiles. Loaded after kastle.css. */
+   jobs diagrams, the map of the Mac and the animated feature tiles. Loaded after kastle.css. */
 
 .grad { background: linear-gradient(100deg, #8B7CF6 0%, #B49CFF 40%, #5FAF8E 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .grad .w > span { background: inherit; -webkit-background-clip: text; background-clip: text; }
@@ -132,7 +132,7 @@
 .rail li.past b { color: var(--ink); }
 .rail li.past span::before { content: "✓ "; color: var(--sage); }
 
-/* ---------- Buddies: three small diagrams ---------- */
+/* ---------- Jobs: three small diagrams ---------- */
 .minis { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--edge); }
 .mini { margin: 0; padding: 30px 32px 32px; border-left: 1px solid var(--edge); transition: background 0.3s; }
 .mini:first-child { border-left: 0; }
@@ -140,34 +140,25 @@
 .mini-viz { display: block; width: 100%; height: 130px; margin-bottom: 22px; }
 .mini figcaption b { display: block; font: 600 22px/1.15 var(--font); letter-spacing: -0.025em; color: var(--ink); }
 .mini figcaption span { display: block; margin-top: 6px; font-size: 14px; color: var(--muted); }
-.handoff .link { stroke: var(--edge); stroke-width: 2; stroke-dasharray: 3 5; }
-.handoff .bud circle { fill: var(--lavender); }
-.handoff .bud.b circle { fill: var(--sage); }
-.handoff ellipse { fill: #FFF; }
-.handoff .bud { transform-box: fill-box; transform-origin: 50% 100%; }
-.handoff .bud.b { animation: catch 2.8s var(--smooth) infinite; }
-.handoff .bud.a { animation: toss 2.8s var(--smooth) infinite; }
-@keyframes catch { 0%, 66% { transform: none; } 74% { transform: scale(1.12, 0.9); } 84% { transform: translateY(-6px); } 92%, 100% { transform: none; } }
-@keyframes toss { 0%, 12% { transform: none; } 18% { transform: scale(1.1, 0.9); } 26%, 100% { transform: none; } }
-.handoff .parcel rect { fill: var(--surface); stroke: var(--ink); stroke-width: 1.6; }
-.handoff .parcel line { stroke: var(--ink); stroke-width: 1.4; }
-.handoff text { font: 500 11px/1 var(--font); fill: var(--muted); text-anchor: middle; }
-.backup { display: grid; align-content: center; gap: 18px; }
-.run { display: flex; align-items: center; gap: 12px; font: 600 13px/1 var(--font); color: var(--ink); }
-.who { padding: 7px 10px; background: color-mix(in srgb, var(--lavender) 14%, transparent); color: var(--lavender); }
-.track-line { position: relative; flex: 1; height: 4px; background: var(--edge); overflow: hidden; }
-.track-line i { position: absolute; inset: 0; background: linear-gradient(90deg, var(--lavender), var(--sage)); transform-origin: left; animation: progress 5s linear infinite; }
-@keyframes progress { 0% { transform: scaleX(0); } 30%, 50% { transform: scaleX(0.35); } 100% { transform: scaleX(1); } }
-.models-swap { position: relative; height: 38px; }
-.m { position: absolute; left: 0; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; font: 600 14px/1 var(--font); color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); }
-.m em { font-style: normal; font-size: 12px; }
-.m.local { animation: local-out 5s var(--smooth) infinite; }
-.m.local em { color: #D9534F; opacity: 0; animation: x-in 5s infinite; }
-.m.cloud { animation: cloud-in 5s var(--smooth) infinite; }
-.m.cloud em { color: var(--sage); }
-@keyframes local-out { 0%, 32% { transform: none; opacity: 1; } 38% { transform: translateX(-4px); } 42% { transform: translateX(4px); } 46% { transform: none; opacity: 1; } 56%, 96% { transform: translateY(16px); opacity: 0; } 100% { transform: none; opacity: 1; } }
-@keyframes x-in { 0%, 30% { opacity: 0; } 34%, 100% { opacity: 1; } }
-@keyframes cloud-in { 0%, 50% { transform: translateX(60px); opacity: 0; } 60%, 94% { transform: none; opacity: 1; } 100% { transform: translateX(60px); opacity: 0; } }
+/* Three cues take turns starting the same job. */
+.cues { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; }
+.cue-list { display: grid; gap: 8px; }
+.cue { padding: 9px 12px; font: 600 13px/1 var(--font); color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); animation: cue-lit 6s linear infinite; }
+.cue:nth-child(2) { animation-delay: 2s; } .cue:nth-child(3) { animation-delay: 4s; }
+@keyframes cue-lit { 0%, 27% { box-shadow: inset 0 0 0 1.5px var(--lavender); color: var(--lavender); } 33%, 100% { box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink); } }
+.cue-line { position: relative; height: 2px; background: repeating-linear-gradient(90deg, var(--edge) 0 5px, transparent 5px 10px); }
+.cue-line i { position: absolute; top: -3px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--lavender); animation: cue-run 2s var(--smooth) infinite; }
+@keyframes cue-run { 0% { left: 0; opacity: 0; } 12% { opacity: 1; } 70% { left: calc(100% - 8px); opacity: 1; } 82%, 100% { left: calc(100% - 8px); opacity: 0; } }
+.cue-job { padding: 12px 14px; font: 600 14px/1 var(--font); color: #FFF; background: var(--lavender); }
+/* A prepared text sits until Send is pressed. */
+.held { display: grid; place-items: center; }
+.held-card { width: 100%; max-width: 250px; padding: 14px 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); }
+.held-card b { display: block; font: 600 11px/1 var(--font); text-transform: uppercase; letter-spacing: 0.08em; color: var(--lavender); }
+.held-card p { margin: 10px 0 14px; font: 500 13.5px/1.3 var(--font); color: var(--ink); }
+.held-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.held-buttons span { padding: 8px 14px; font: 600 12.5px/1 var(--font); color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
+.held-buttons .yes { background: var(--ink); color: var(--surface); animation: held-press 5s var(--smooth) infinite; }
+@keyframes held-press { 0%, 62% { transform: none; box-shadow: none; } 68% { transform: scale(0.92); box-shadow: 0 0 0 4px color-mix(in srgb, var(--lavender) 35%, transparent); } 78%, 100% { transform: none; box-shadow: none; } }
 .memory { display: grid; place-items: center; }
 .notebook { width: 100%; max-width: 240px; padding: 14px 16px; display: grid; gap: 9px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge), 6px 6px 0 -1px var(--panel), 6px 6px 0 0 var(--edge); }
 .nb-head { font: 600 11px/1 var(--font); text-transform: uppercase; letter-spacing: 0.08em; color: var(--lavender); }

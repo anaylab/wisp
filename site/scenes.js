@@ -5,7 +5,7 @@
 function wispScenesStart() {
   var UI = window.WispUI;
   if (!UI) return;
-  var buddy = UI.buddy, icon = UI.icon, RIBBON = UI.RIBBON, between = UI.between, along = UI.along;
+  var icon = UI.icon, RIBBON = UI.RIBBON, between = UI.between, along = UI.along;
 
   // ---------- Small helpers shared by every scene ----------
 
@@ -73,234 +73,171 @@ function wispScenesStart() {
 
   // ---------- Wisp's window, used by the two films ----------
 
-  var SIDEBAR = [
-    { id: "cowork", shape: "pebble", name: "Cowork", text: "Runs when you ask" },
-    { id: "focus", shape: "drop", name: "Focus", role: "Planner", text: "Runs when you ask" },
-    { id: "researcher", shape: "capsule", name: "Researcher", role: "R", time: "8:12 AM", text: "Three good sources on enzyme rates" },
-    { id: "inbox", shape: "cloud", name: "Inbox", role: "Inbox", time: "8:40 AM", text: "Two things: Ms. Rivera moved office hours" },
-    { id: "writer", shape: "square", name: "Writer", role: "Writer", time: "Yesterday", text: "Your essay outline is ready" },
-    { id: "planner", shape: "circle", name: "Planner", role: "Planner", time: "7:30 AM", text: "Today's checklist is ready" }
+  var PAST_CHATS = [
+    { day: "Today", chats: [{ title: "Explain enzyme rates simply" }] },
+    { day: "Yesterday", chats: [{ title: "Outline for my history essay" }, { title: "Tidy my desk" }] },
+    { day: "Previous 7 days", chats: [{ title: "Reply to Ms. Rivera" }, { title: "Compare two laptops" }, { title: "Quiz me on chapter 6" }] }
   ];
 
-  function wispWindow(activeRail, mainHTML) {
+  function wispWindow(activePlace, mainHTML) {
     return '<div class="wa ws">' +
       '<div class="wa-lights"><i></i><i></i><i></i></div>' +
-      '<nav class="wa-rail">' + UI.rail(activeRail) + "</nav>" +
-      '<aside class="wa-side">' +
-        '<span class="wa-new">' + icon("plus", 16) + "</span>" +
-        '<div class="wa-search">' + icon("sidebar", 17) + '<span class="wa-field">' + icon("search", 14) + "Search</span></div>" +
-        '<div class="wa-group">Pinned <i>1</i>' + icon("chevron", 13) + "</div>" +
-        UI.sidebarRow({ id: "briefer", shape: "triangle", name: "Briefer", time: "Yesterday", text: "Two things today. Your essay is due Friday" }) +
-        '<div class="wa-group">Buddies <i>6</i>' + icon("chevron", 13) + "</div>" +
-        SIDEBAR.map(UI.sidebarRow).join("") +
-        '<div class="wa-side-foot"><b data-foot>Ready</b><span>Claude Sonnet 5.5</span></div>' +
-      "</aside>" +
+      UI.sidebar(activePlace, PAST_CHATS) +
       '<section class="wa-main ws-main">' +
-        '<div class="wa-status">' + RIBBON + '<b data-status>Ready</b><i class="wa-dot"></i><span>Claude Sonnet 5.5</span></div>' +
+        '<div class="ws-tabs"><span class="on">Jobs</span><span>Workflows</span></div>' +
         mainHTML +
       "</section>" +
     "</div>";
   }
 
-  // ---------- Film: the Briefer hands its brief to the Writer ----------
+  // ---------- The Jobs page, shared by its two films ----------
 
-  var BRIEF = [[["Three things today. The ", false], ["Bio lab report", true], [" is due at 11:59 PM, so start the results section in your 2:00 study block. The ", false],
-    ["Spanish quiz", true], [" is at 10, and soccer is at 5. History chapter 7 rolled over from yesterday; it can wait until tonight.", false]]];
-  var PLAN = [
-    [["Here's a plan to get the lab report done before soccer:", false]],
-    [["Results (2:00–2:30): ", true], ["the table and graph first, with units and the averages.", false]],
-    [["Analysis (2:30–3:00): ", true], ["percent error against the expected value, and one line on what it means.", false]],
-    [["Discussion (tonight): ", true], ["two sources of error and how each one moved your result.", false]],
-    [["Intro and conclusion (last): ", true], ["five sentences each, once you know what you found.", false]],
-    [["", false]],
-    [["Paste your draft here when you have one and I'll tighten it.", false]]
-  ];
+  var SAY_IT = "Say it: “every weekday at 8, tell me what's due”";
 
-  function handoffScene(canvas) {
-    var briefText = BRIEF[0].map(function (run) { return run[0]; }).join("");
-    canvas.innerHTML = wispWindow("people",
-      '<div class="ws-bar">' +
-        '<span class="ws-tab" data-tab>' + buddy("triangle", 18) + "<b>Briefer</b></span>" +
-        '<span class="ws-tab-plus">' + icon("plus", 14) + "</span>" +
-        '<span class="ws-model">Claude Sonnet 5.5</span>' +
-        '<span class="ws-run" data-run>' + icon("play", 12) + "Run now</span>" +
-        '<span class="ws-icon">' + icon("more", 18) + '</span><span class="ws-icon">' + icon("panel", 17) + "</span>" +
-      "</div>" +
-      '<div class="ws-threads">' +
-        '<div class="ws-thread" data-thread="briefer">' +
-          '<p class="ws-mission">' + icon("flag", 14) + "Tell me what's on my calendar and what to prepare, briefly.</p>" +
-          '<p class="ws-day">Today</p>' +
-          '<div class="ws-steps" data-brief-steps><span class="ws-spin"></span><span data-brief-step>Reading your calendar</span></div>' +
-          '<div class="ws-bubble" data-brief></div>' +
-          '<div class="ws-meta" data-brief-meta>9:00 AM ' + icon("copy", 13) + icon("retry", 13) + icon("share", 13) + "</div>" +
-          '<div class="ws-handed" data-handed>' + icon("share", 14) + "Handed its answer to " + buddy("square", 18) + "<b>Writer</b></div>" +
-        "</div>" +
-        '<div class="ws-thread" data-thread="writer">' +
-          '<p class="ws-mission">' + icon("flag", 14) + "Help me outline, draft and tighten essays and assignments.</p>" +
-          '<p class="ws-day">Today</p>' +
-          '<div class="ws-from">' + buddy("triangle", 26) + '<div><span>From Briefer</span><p>' + escapeText(briefText) + "</p></div></div>" +
-          '<div class="ws-steps" data-plan-steps><span class="ws-spin"></span><span>Planning around your day</span></div>' +
-          '<div class="ws-bubble ws-plan" data-plan></div>' +
-          '<div class="ws-meta" data-plan-meta>9:01 AM ' + icon("copy", 13) + icon("retry", 13) + icon("share", 13) + "</div>" +
-        "</div>" +
-      "</div>" +
-      '<div class="ws-composer">' + icon("plus", 16) + '<span data-composer>Message Briefer</span><span class="ws-send">' + icon("send", 14) + "</span></div>" +
-      '<div class="ws-baton" data-baton>' + buddy("triangle", 20) + "Brief for Writer</div>");
-
-    var find = function (selector) { return canvas.querySelector(selector); };
-    var app = find(".wa");
-    var pointer = makePointer(app, 1400);
-    var tab = find("[data-tab]"), run = find("[data-run]"), composer = find("[data-composer]");
-    var briefThread = find('[data-thread="briefer"]'), writerThread = find('[data-thread="writer"]');
-    var brief = find("[data-brief]"), briefSteps = find("[data-brief-steps]"), briefStep = find("[data-brief-step]"), briefMeta = find("[data-brief-meta]");
-    var handed = find("[data-handed]"), baton = find("[data-baton]");
-    var plan = find("[data-plan]"), planSteps = find("[data-plan-steps]"), planMeta = find("[data-plan-meta]");
-    var briefRow = find('[data-row="briefer"]'), writerRow = find('[data-row="writer"]');
-    var writerText = writerRow.querySelector(".wa-row-text"), writerTime = writerRow.querySelector(".wa-time");
-    var briefRowText = briefRow.querySelector(".wa-row-text"), briefRowTime = briefRow.querySelector(".wa-time");
-    var status = find("[data-status]"), foot = find("[data-foot]");
-    var showingWriter = null;
-
-    return function (progress) {
-      // Run now is pressed, the Briefer reads the calendar and writes its brief.
-      var briefWorking = progress >= 0.08 && progress < 0.34;
-      setClass(run, "pressed", within(progress, [[0.06, 0.09]]));
-      setClass(briefSteps, "shown", progress >= 0.08);
-      setClass(briefSteps, "done", progress >= 0.15);
-      setText(briefStep, progress >= 0.15 ? "Read your calendar and reminders · 3s" : "Reading your calendar");
-      setHTML(brief, streamRich(BRIEF, between(progress, 0.15, 0.33)));
-      setClass(brief, "shown", progress >= 0.15);
-      setClass(briefMeta, "shown", progress >= 0.34);
-      setClass(briefRow, "working", briefWorking);
-      setText(briefRowText, progress >= 0.34 ? "Three things today. The Bio lab report…" : "Two things today. Your essay is due Friday");
-      setText(briefRowTime, progress >= 0.34 ? "9:00 AM" : "Yesterday");
-
-      // It hands the brief on: the step appears and the brief flies to Writer in the sidebar.
-      setClass(handed, "shown", progress >= 0.38);
-      var flight = between(progress, 0.4, 0.48);
-      setClass(baton, "flying", flight > 0 && flight < 1);
-      if (flight > 0 && flight < 1) {
-        var from = pointer.centreOf(handed), to = pointer.centreOf(writerRow);
-        var eased = UI.smooth(flight);
-        var x = from[0] + (to[0] - from[0]) * eased;
-        var y = from[1] + (to[1] - from[1]) * eased - Math.sin(eased * Math.PI) * 120;
-        baton.style.transform = "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px) translate(-50%,-50%) scale(" + (1 - eased * 0.35).toFixed(3) + ")";
-      }
-      var writerWorking = progress >= 0.47 && progress < 0.86;
-      setClass(writerRow, "working", writerWorking);
-      setClass(writerRow, "unread", progress >= 0.86);
-      setText(writerText, progress >= 0.86 ? "Here's a plan to get the lab report done" : writerWorking ? "Planning the lab report…" : "Your essay outline is ready");
-      setText(writerTime, progress >= 0.86 ? "9:01 AM" : writerWorking ? "" : "Yesterday");
-
-      // You open Writer's chat and its plan streams in.
-      var onWriter = progress >= 0.5;
-      if (onWriter !== showingWriter) {
-        showingWriter = onWriter;
-        setHTML(tab, onWriter ? buddy("square", 18) + "<b>Writer</b>" : buddy("triangle", 18) + "<b>Briefer</b>");
-        setText(composer, onWriter ? "Message Writer" : "Message Briefer");
-        setClass(briefThread, "away", onWriter);
-        setClass(writerThread, "here", onWriter);
-        setClass(briefRow, "selected", !onWriter);
-        setClass(writerRow, "selected", onWriter);
-      }
-      setClass(planSteps, "shown", progress >= 0.54);
-      setClass(planSteps, "done", progress >= 0.6);
-      setHTML(plan, streamRich(PLAN, between(progress, 0.6, 0.85)));
-      setClass(plan, "shown", progress >= 0.6);
-      setClass(planMeta, "shown", progress >= 0.86);
-
-      var state = briefWorking || writerWorking ? "Working · 1" : "Ready";
-      setClass(app, "is-thinking", briefWorking || writerWorking);
-      setText(status, state);
-      setText(foot, state);
-
-      var stops = resolveStops(pointer, [[0, [900, 640]], [0.05, run, 4, 2], [0.12, run, 4, 2], [0.2, [960, 520]], [0.42, [1020, 600]],
-        [0.49, writerRow, -20, 0], [0.53, writerRow, -20, 0], [0.62, [1000, 700]], [1, [1080, 760]]]);
-      pointer.place(along(stops, progress), within(progress, [[0.06, 0.09], [0.495, 0.52]]));
-    };
+  // One job in the list: a play button and a switch, or just Run for one you start yourself.
+  function jobRow(iconName, title, detail, options) {
+    options = options || {};
+    return '<div class="ws-job ' + (options.className || "") + '"><div class="ws-job-head"><span class="ws-job-icon">' + icon(iconName, 15) + "</span>" +
+      '<span class="ws-job-text"><b>' + title + "</b><span data-detail>" + detail + "</span></span>" + icon("right", 14) +
+      (options.isManual ? '<span class="ws-job-run">Run</span>' : '<span class="ws-play">' + icon("play", 10) + '</span><span class="ws-toggle"></span>') +
+      "</div>" + (options.bodyHTML || "") + "</div>";
   }
-
-  // ---------- Film: an automation, said once ----------
-
-  var AUTOMATIONS = [
-    ["circle", "Daily checklist", "Every day at 7:30 AM · next Tomorrow 7:30 AM"],
-    ["triangle", "Weekly review", "Every Sunday at 6:00 PM · next Sun 6:00 PM"],
-    ["triangle", "Meeting prep", "10 minutes before a meeting"],
-    ["drop", "Summarize this page", "When I run it"],
-    ["drop", "Explain this error", "When I run it"],
-    ["drop", "Draft a reply", "When I run it"],
-    ["drop", "What should I click?", "When I run it"]
-  ];
-  var SAID = "every weekday at 8, tell me what's due";
-  var CHIPS = [["clock", "When", "Every weekday at 8:00 AM"], ["calendar", "From", "Canvas, next 3 days"], ["card", "To", "Notch card"],
-    ["people", "Who", "Planner"], ["bell", "Tell me", "Every time"]];
-
-  function automationRow(shape, title, detail, extraClass) {
-    return '<div class="ws-auto-row ' + (extraClass || "") + '">' + buddy(shape, 28) + "<span><b>" + title + "</b>" + detail + "</span>" +
-      icon("right", 15) + '<span class="ws-play">' + icon("play", 10) + '</span><span class="ws-toggle"></span></div>';
+  function groupTitle(title, count) { return '<p class="ws-list-head">' + title + " <i data-count>" + count + "</i></p>"; }
+  function sayBar() {
+    return '<div class="ws-say" data-say-bar>' + icon("bubble", 16) + '<span class="placeholder" data-say>' + SAY_IT + '</span><i class="lv-caret" data-say-caret></i>' +
+      '<span class="ws-say-send" data-say-send>' + icon("send", 13) + '</span><span class="ws-say-new">' + icon("plus", 13) + "New</span></div>";
   }
+  var ON_YOUR_ASK = groupTitle("When you ask", 2) + jobRow("pencil", "Draft a reply", "When you run it", { isManual: true }) +
+    jobRow("list", "Summarize this page", "When you run it", { isManual: true });
 
-  function automateScene(canvas) {
-    canvas.innerHTML = wispWindow("bolt",
-      '<div class="ws-auto">' +
-        '<div class="ws-say" data-say-bar>' + icon("bubble", 16) + '<span data-say></span><i class="lv-caret" data-say-caret></i>' +
-          '<span class="ws-say-send" data-say-send>' + icon("send", 13) + '</span><span class="ws-say-new">' + icon("plus", 13) + "New</span></div>" +
-        '<div class="ws-draft" data-draft><div class="ws-draft-inner">' +
-          '<div class="ws-draft-head">' + icon("flask", 17) + "<b>What's due</b></div>" +
-          '<p class="ws-draft-body">Tell me what\'s due</p>' +
-          '<div class="ws-chips">' + CHIPS.map(function (chip, index) {
-            return '<span class="ws-chip" data-chip="' + index + '">' + icon(chip[0], 15) + "<span><i>" + chip[1] + "</i>" + chip[2] + "</span>" + icon("chevron", 12) + "</span>";
-          }).join("") + "</div>" +
-          '<div class="ws-leaves" data-leaves><p class="ws-leaves-head">' + icon("cloud", 16) + "This leaves your Mac</p>" +
-            "<p>Canvas, next 3 days would be sent to Planner's cloud model each run.</p>" +
-            '<p class="ws-allow">Allow this <span class="ws-toggle off"></span></p><p class="ws-leaves-note">Until you allow it, runs skip this source.</p></div>' +
-          '<div class="ws-draft-foot"><span>' + icon("flask", 14) + 'Test run</span><span class="ws-cancel">Cancel</span><span class="ws-save" data-save>Save</span></div>' +
-        "</div></div>" +
-        '<p class="ws-list-head">Your automations <i data-count>7</i></p>' +
-        '<div class="ws-list">' + automationRow("circle", "What's due", "Every weekday at 8:00 AM · next Mon 8:00 AM", "ws-new-row") +
-          AUTOMATIONS.map(function (row) { return automationRow(row[0], row[1], row[2]); }).join("") + "</div>" +
+  // ---------- Film: a job prepares a text and waits for your OK ----------
+
+  var FIRST_WORDING = "Library at 6 today? I'll bring the chapter 7 notes.";
+  var EDITED_WORDING = "Library at 6:30 today? I'll bring the chapter 7 notes.";
+  var EDIT_AT = "Library at 6".length;
+
+  function jobsScene(canvas) {
+    var heldCard = '<div class="ws-held" data-held><div class="ws-held-inner">' +
+      '<p class="ws-held-source">Prepared just now · Expires tomorrow 4:00 PM</p>' +
+      '<p class="ws-held-to"><i>To</i>Maya Chen</p>' +
+      '<p class="ws-held-label">Message</p><p class="ws-held-field" data-wording></p>' +
+      '<div class="ws-held-foot"><span>No</span><span class="ws-save" data-send>Send</span></div></div></div>';
+    canvas.innerHTML = wispWindow("Jobs",
+      '<div class="ws-auto">' + sayBar() +
+        '<div class="ws-fold" data-needs-you><div>' + groupTitle("Needs you", 1) +
+          jobRow("bubble", "Study group text", "Every Thursday at 4:00 PM", { bodyHTML: heldCard, className: "ws-needs-you" }) + "</div></div>" +
+        '<p class="ws-list-head">Runs on its own <i data-own-count>4</i></p>' +
+        '<div class="ws-fold open" data-own-row><div>' + jobRow("bubble", "Study group text", "Every Thursday at 4:00 PM · next Today 4:00 PM", { className: "ws-text-job" }) + "</div></div>" +
+        jobRow("clock", "What's due", "Every weekday at 8:00 AM · next Tomorrow 8:00 AM") +
+        jobRow("calendar", "Meeting prep", "10 minutes before a meeting") +
+        jobRow("bell", "Canvas deadlines", "When something new is on Canvas") +
+        ON_YOUR_ASK +
       "</div>");
 
     var find = function (selector) { return canvas.querySelector(selector); };
     var app = find(".wa");
     var pointer = makePointer(app, 1400);
-    var sayBar = find("[data-say-bar]"), say = find("[data-say]"), caret = find("[data-say-caret]"), send = find("[data-say-send]");
-    var draft = find("[data-draft]"), leaves = find("[data-leaves]"), save = find("[data-save]"), count = find("[data-count]");
-    var newRow = find(".ws-new-row");
+    var needsYou = find("[data-needs-you]"), ownRow = find("[data-own-row]"), ownCount = find("[data-own-count]");
+    var textJob = find(".ws-text-job"), textJobDetail = textJob.querySelector("[data-detail]");
+    var wording = find("[data-wording]"), send = find("[data-send]"), jobsPlace = find('[data-place="Jobs"]');
+
+    return function (progress) {
+      // Its time comes: the job runs by itself, then moves up to Needs you with the text it wrote.
+      var isRunning = progress >= 0.08 && progress < 0.24;
+      var isWaiting = progress >= 0.24 && progress < 0.8;
+      var isSent = progress >= 0.8;
+      setClass(textJob, "running", isRunning);
+      setText(textJobDetail, isSent ? "Every Thursday at 4:00 PM · next Thu 4:00 PM · Text message: Sent" :
+        isRunning ? "Working…" : "Every Thursday at 4:00 PM · next Today 4:00 PM");
+      setClass(textJob, "glint", isSent && progress < 0.92);
+      setClass(needsYou, "open", isWaiting);
+      setClass(ownRow, "open", !isWaiting);
+      setClass(jobsPlace, "needs-you", isWaiting);
+      setText(ownCount, isWaiting ? "3" : "4");
+
+      // You change the time, then press Send.
+      var isEditing = progress >= 0.46 && progress < 0.7;
+      var added = EDITED_WORDING.length - FIRST_WORDING.length;
+      var typed = Math.round(added * between(progress, 0.52, 0.6));
+      setClass(wording, "focused", isEditing);
+      setHTML(wording, EDITED_WORDING.slice(0, EDIT_AT + typed) + (isEditing ? '<i class="lv-caret"></i>' : "") + FIRST_WORDING.slice(EDIT_AT));
+      setClass(send, "pressed", within(progress, [[0.765, 0.8]]));
+
+      var stops = resolveStops(pointer, [[0, [1080, 700]], [0.34, [1080, 640]], [0.45, wording, -215, 6], [0.62, wording, -205, 30],
+        [0.75, send], [0.8, send], [1, [1130, 700]]]);
+      pointer.place(along(stops, progress), within(progress, [[0.455, 0.475], [0.765, 0.8]]));
+    };
+  }
+
+  // ---------- Film: a job, said once ----------
+
+  var SAID = "every weekday at 8, tell me what's due";
+  var CHIPS = [["clock", "When", "Every weekday at 8:00 AM"], ["calendar", "From", "Canvas, next 3 days"], ["card", "To", "Notch card"],
+    ["cloud", "Model", "Claude"], ["check", "May do", "Only read"], ["bell", "Tell me", "Every time"]];
+
+  function automateScene(canvas) {
+    canvas.innerHTML = wispWindow("Jobs",
+      '<div class="ws-auto">' + sayBar() +
+        '<div class="ws-draft" data-draft><div class="ws-draft-inner">' +
+          '<div class="ws-draft-head">' + icon("bolt", 17) + "<b>What's due</b></div>" +
+          '<p class="ws-draft-body">Tell me what\'s due</p>' +
+          '<div class="ws-chips">' + CHIPS.map(function (chip, index) {
+            return '<span class="ws-chip" data-chip="' + index + '">' + icon(chip[0], 15) + "<span><i>" + chip[1] + "</i>" + chip[2] + "</span>" + icon("chevron", 12) + "</span>";
+          }).join("") + "</div>" +
+          '<div class="ws-leaves" data-leaves><p class="ws-leaves-head">' + icon("cloud", 16) + "This leaves your Mac</p>" +
+            "<p>Canvas, next 3 days would be sent to Claude each run.</p>" +
+            '<p class="ws-allow">Allow this <span class="ws-toggle off" data-allow></span></p><p class="ws-leaves-note" data-leaves-note>Until you allow it, this job won\'t run.</p></div>' +
+          '<div class="ws-draft-foot"><span>' + icon("flask", 14) + 'Test run</span><span class="ws-cancel">Cancel</span><span class="ws-save" data-save>Save</span></div>' +
+        "</div></div>" +
+        groupTitle("Runs on its own", 3) +
+        '<div class="ws-fold" data-new-job><div>' + jobRow("clock", "What's due", "Every weekday at 8:00 AM · next Tomorrow 8:00 AM") + "</div></div>" +
+        jobRow("list", "Daily checklist", "Every day at 7:30 AM · next Tomorrow 7:30 AM") +
+        jobRow("flag", "Weekly review", "Every Sunday at 6:00 PM · next Sun 6:00 PM") +
+        jobRow("calendar", "Meeting prep", "10 minutes before a meeting") +
+        ON_YOUR_ASK +
+      "</div>");
+
+    var find = function (selector) { return canvas.querySelector(selector); };
+    var app = find(".wa");
+    var pointer = makePointer(app, 1400);
+    var bar = find("[data-say-bar]"), say = find("[data-say]"), caret = find("[data-say-caret]"), send = find("[data-say-send]");
+    var draft = find("[data-draft]"), leaves = find("[data-leaves]"), allow = find("[data-allow]"), save = find("[data-save]"), count = find("[data-count]");
+    var newJob = find("[data-new-job]"), newJobRow = newJob.querySelector(".ws-job");
     var chips = Array.prototype.slice.call(canvas.querySelectorAll("[data-chip]"));
 
     return function (progress) {
       // You click the bar and say it.
-      var typing = between(progress, 0.12, 0.32);
       var isFocused = progress >= 0.1 && progress < 0.38;
-      var saved = progress >= 0.9;
-      setClass(sayBar, "focused", isFocused);
+      var isSaved = progress >= 0.9;
+      var typed = progress < 0.38 ? SAID.slice(0, Math.round(SAID.length * between(progress, 0.12, 0.32))) : "";
+      setClass(bar, "focused", isFocused);
       setClass(caret, "shown", isFocused);
-      var typed = SAID.slice(0, Math.round(SAID.length * typing));
-      setText(say, typed || "Say it: “every weekday at 8, tell me what's due”");
-      setClass(say, "placeholder", !typed || progress >= 0.38);
-      if (progress >= 0.38) setText(say, "Say it: “every weekday at 8, tell me what's due”");
-      setClass(send, "ready", typed.length > 0 && progress < 0.38);
+      setText(say, typed || SAY_IT);
+      setClass(say, "placeholder", !typed);
+      setClass(send, "ready", typed.length > 0);
       setClass(send, "pressed", within(progress, [[0.36, 0.39]]));
 
       // It becomes a card you can check, one field at a time.
-      setClass(draft, "open", progress >= 0.38 && !saved);
+      setClass(draft, "open", progress >= 0.38 && !isSaved);
       chips.forEach(function (chip, index) {
-        var appearsAt = 0.44 + index * 0.045;
+        var appearsAt = 0.43 + index * 0.04;
         setClass(chip, "shown", progress >= appearsAt);
         setClass(chip, "glint", progress >= appearsAt && progress < appearsAt + 0.06);
       });
-      setClass(leaves, "shown", progress >= 0.7);
+
+      // Canvas would go to a cloud model, so it asks, and you allow it.
+      setClass(leaves, "shown", progress >= 0.68);
+      setClass(allow, "off", progress < 0.79);
       setClass(save, "pressed", within(progress, [[0.87, 0.9]]));
 
       // Saved: the card folds into the list.
-      setClass(newRow, "shown", saved);
-      setClass(newRow, "glint", saved && progress < 0.98);
-      setText(count, saved ? "8" : "7");
+      setClass(newJob, "open", isSaved);
+      setClass(newJobRow, "glint", isSaved && progress < 0.98);
+      setText(count, isSaved ? "4" : "3");
 
-      var stops = resolveStops(pointer, [[0, [980, 560]], [0.08, sayBar, -120, 0], [0.32, sayBar, -120, 6], [0.36, send], [0.4, send],
-        [0.6, [1060, 470]], [0.74, leaves, 60, 20], [0.82, leaves, 60, 20], [0.87, save], [0.92, save], [1, [1150, 640]]]);
-      pointer.place(along(stops, progress), within(progress, [[0.1, 0.12], [0.36, 0.39], [0.87, 0.9]]));
+      var stops = resolveStops(pointer, [[0, [980, 560]], [0.08, bar, -120, 0], [0.32, bar, -120, 6], [0.36, send], [0.4, send],
+        [0.6, [1060, 470]], [0.77, allow], [0.81, allow], [0.87, save], [0.92, save], [1, [1150, 640]]]);
+      pointer.place(along(stops, progress), within(progress, [[0.1, 0.12], [0.36, 0.39], [0.78, 0.8], [0.87, 0.9]]));
     };
   }
 
@@ -600,7 +537,7 @@ function wispScenesStart() {
     };
   }
 
-  var SCENES = { handoff: handoffScene, automate: automateScene, email: emailScene, browser: browserScene, windows: windowsScene,
+  var SCENES = { jobs: jobsScene, automate: automateScene, email: emailScene, browser: browserScene, windows: windowsScene,
     guide: guideScene, math: mathScene, approval: approvalScene };
 
   // ---------- Starting the scenes ----------

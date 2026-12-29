@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wisp for Mac: a quiet assistant that lives in your notch</title>
-<meta name="description" content="Hold ⌃⌥ and say it. Wisp drafts the email, runs the errand and keeps a small team working while you are away. Private, on-device, free and open source.">
+<meta name="description" content="Hold ⌃⌥ and say it. Wisp drafts the email, runs the errand and runs jobs for you while you are away. Private, on-device, free and open source.">
 <meta name="theme-color" content="#FCFCFC" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
 <meta name="author" content="Anay Parwal">
@@ -17,7 +17,7 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://anaylab.github.io/wisp/">
 <meta property="og:title" content="Wisp for Mac: a quiet assistant that lives in your notch">
-<meta property="og:description" content="Hold ⌃⌥ and say it. Wisp drafts the email, runs the errand and keeps a small team working while you are away. Private, on-device, free and open source.">
+<meta property="og:description" content="Hold ⌃⌥ and say it. Wisp drafts the email, runs the errand and runs jobs for you while you are away. Private, on-device, free and open source.">
 <meta property="og:image" content="https://anaylab.github.io/wisp/assets/brand/social-preview.jpg">
 <meta property="og:site_name" content="Wisp for Mac">
 <meta property="og:locale" content="en_US">
@@ -26,18 +26,18 @@
 <meta property="og:image:alt" content="Wisp for Mac: the busywork, handled. An AI that lives in your Mac's notch.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Wisp for Mac: a quiet assistant that lives in your notch">
-<meta name="twitter:description" content="Hold ⌃⌥ and say it. Wisp drafts the email, runs the errand and keeps a small team working while you are away. Private, on-device, free and open source.">
+<meta name="twitter:description" content="Hold ⌃⌥ and say it. Wisp drafts the email, runs the errand and runs jobs for you while you are away. Private, on-device, free and open source.">
 <meta name="twitter:image" content="https://anaylab.github.io/wisp/assets/brand/social-preview.jpg">
 <meta name="twitter:image:alt" content="Wisp for Mac: the busywork, handled.">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap">
-<link rel="preload" as="image" href="assets/video/today-first.jpg?c=2" fetchpriority="high">
-<link rel="stylesheet" href="replica.css?v=1">
+<link rel="preload" as="image" href="assets/video/chat-first.jpg" fetchpriority="high">
+<link rel="stylesheet" href="replica.css?v=2">
 <link rel="stylesheet" href="kite.css?v=7">
-<link rel="stylesheet" href="kastle.css?v=8">
-<link rel="stylesheet" href="visuals.css?v=4">
+<link rel="stylesheet" href="kastle.css?v=9">
+<link rel="stylesheet" href="visuals.css?v=5">
 <script>
 (function () {
   var root = document.documentElement;
@@ -57,7 +57,7 @@
       "@id": "https://anaylab.github.io/wisp/#app",
       "name": "Wisp for Mac",
       "alternateName": "Wisp",
-      "description": "A private, local-first AI companion that lives in your Mac's notch. Hold a key and say it: it drafts the email, runs the browser errand, tidies your windows and keeps a team of buddies working on a schedule. Speech, voice and the model run on your Mac by default.",
+      "description": "A private, local-first AI companion that lives in your Mac's notch. Hold a key and say it: it drafts the email, runs the browser errand, tidies your windows and runs jobs for you on a schedule. Speech, voice and the model run on your Mac by default.",
       "url": "https://anaylab.github.io/wisp/",
       "applicationCategory": "ProductivityApplication",
       "applicationSubCategory": "AI assistant",
@@ -76,8 +76,8 @@
       ],
       "image": "https://anaylab.github.io/wisp/assets/brand/social-preview.jpg",
       "screenshot": [
-        "https://anaylab.github.io/wisp/assets/shots/today-day.jpg",
-        "https://anaylab.github.io/wisp/assets/shots/buddy-handoff.jpg",
+        "https://anaylab.github.io/wisp/assets/video/chat-first.jpg",
+        "https://anaylab.github.io/wisp/assets/video/jobs-first.jpg",
         "https://anaylab.github.io/wisp/assets/shots/feature-approval.jpg",
         "https://anaylab.github.io/wisp/assets/shots/feature-pointing.jpg",
         "https://anaylab.github.io/wisp/assets/shots/feature-email.jpg",
@@ -89,7 +89,7 @@
         "Local model by default, bring-your-own-key cloud models optional",
         "Points at and walks through what is on your screen",
         "Drafts email and runs browser errands in its own tab",
-        "Buddies that work on a schedule",
+        "Jobs that run on a schedule or when something happens",
         "Approval card before anything is sent, deleted or paid"
       ],
       "author": {
@@ -121,7 +121,7 @@
     <a class="brand" href="#top" aria-label="Wisp home"><img src="assets/brand/mark-gradient.svg" alt="" width="24" height="24"><span>wisp</span></a>
     <nav class="nav-links" aria-label="Primary">
       <a href="#how">How it works</a>
-      <a href="#buddies">Buddies</a>
+      <a href="#jobs">Jobs</a>
       <a href="#features">Features</a>
       <a href="#privacy">Privacy</a>
       <a href="#faq">FAQ</a>
@@ -158,8 +158,8 @@
   <div class="band">
     <canvas data-glow="band" aria-hidden="true"></canvas>
     <figure class="shot">
-      <img src="assets/video/today-first.jpg?c=2" alt="" width="1280" height="789" fetchpriority="high" decoding="async">
-      <div class="wapp" data-app role="img" aria-label="Wisp's Today page: you ask it to plan your afternoon, it adds a study block to your checklist and calendar, and the Writer buddy drafts your conclusion"></div>
+      <img src="assets/video/chat-first.jpg" alt="" width="1280" height="789" fetchpriority="high" decoding="async">
+      <div class="wapp" data-app role="img" aria-label="A chat in Wisp: you ask it to plan your afternoon, it asks before adding a study block to your calendar, then answers with a plan. Later a job tells you a new quiz is on Canvas"></div>
     </figure>
   </div>
 </div>
@@ -249,49 +249,46 @@
         <div class="view" role="tabpanel" id="view-windows" aria-labelledby="tab-windows" hidden><figure class="shot wide"><img loading="lazy" src="assets/video/reel-windows.jpg?c=2" alt="Dictionary tiled left and TextEdit right" width="1280" height="720"><div class="live" data-live="windows" data-width="1280" data-seconds="7" role="img" aria-label="Two messy windows snap to the left and right halves of the screen"></div></figure></div>
         <div class="view" role="tabpanel" id="view-guide" aria-labelledby="tab-guide" hidden><figure class="shot wide"><img loading="lazy" src="assets/video/reel-guide.jpg" alt="A numbered checklist in the notch and a box on the Bold button" width="1280" height="720"><div class="live" data-live="guide" data-width="1280" data-seconds="9" role="img" aria-label="A two-step checklist in the notch and a box on the Bold button, ticked off as each step is clicked"></div></figure></div>
         <div class="view" role="tabpanel" id="view-math" aria-labelledby="tab-math" hidden><figure class="shot wide"><img loading="lazy" src="assets/video/reel-math.jpg?c=2" alt="Handwritten working beside 3x + 7 = 22, ending in x = 5" width="1280" height="720"><div class="live" data-live="math" data-width="1280" data-seconds="9" role="img" aria-label="Handwritten working appears beside 3x + 7 = 22, line by line, and x = 5 is circled"></div></figure></div>
-        <div class="view" role="tabpanel" id="view-automate" aria-labelledby="tab-automate" hidden><figure class="shot"><img loading="lazy" src="assets/video/automate-first.jpg" alt="Typing an automation and the draft card it becomes" width="1280" height="789"><div class="live live-window" data-live="automate" data-width="1400" data-seconds="14" role="img" aria-label="Typing every weekday at 8, tell me what's due becomes an automation card with when, from, to and who, a note that Canvas data would leave the Mac, and Save"></div></figure></div>
+        <div class="view" role="tabpanel" id="view-automate" aria-labelledby="tab-automate" hidden><figure class="shot"><img loading="lazy" src="assets/video/job-card-first.jpg" alt="Wisp's Jobs page, with a box to say a new job into" width="1280" height="789"><div class="live live-window" data-live="automate" data-width="1400" data-seconds="14" role="img" aria-label="Typing every weekday at 8, tell me what's due becomes a job card with when, from, to and what it may do, a note that Canvas data would leave the Mac, and Save"></div></figure></div>
         <div class="view" role="tabpanel" id="view-approval" aria-labelledby="tab-approval" hidden><figure class="shot wide"><img loading="lazy" src="assets/video/reel-approval.jpg?c=2" alt="An approval card to run a Shortcut with Cancel and Allow" width="1280" height="720"><div class="live" data-live="approval" data-width="1280" data-seconds="8" role="img" aria-label="An approval card to run a Shortcut, with Cancel and Allow; Allow is pressed and the answer appears"></div></figure></div>
       </div>
     </div>
   </section>
 
-  <!-- BUDDIES -->
-  <section id="buddies">
+  <!-- JOBS -->
+  <section id="jobs">
     <div class="chapter-head rise">
-      <h2>A small team, at work<br>while you’re away.</h2>
-      <p class="statement">Give each one a job. They work while you don’t.</p>
+      <h2>Set it up once.<br>Wisp keeps doing it.</h2>
+      <p class="statement">Say what you want and when. It becomes a job you can check, edit or pause.</p>
     </div>
     <div class="panel rise">
-      <figure class="shot"><img loading="lazy" src="assets/video/handoff-first.jpg" alt="The Briefer's morning brief, then the Writer's plan for the lab report" width="1280" height="789"><div class="live live-window" data-live="handoff" data-width="1400" data-seconds="14" role="img" aria-label="The Briefer runs, writes a three-line brief, hands it to the Writer, and the Writer turns it into a four-step plan for the lab report"></div></figure>
+      <figure class="shot"><img loading="lazy" src="assets/video/jobs-first.jpg" alt="Wisp's Jobs page, with jobs that run on their own and jobs you start" width="1280" height="789"><div class="live live-window" data-live="jobs" data-width="1400" data-seconds="14" role="img" aria-label="A weekly job writes a text to Maya about the study group and waits under Needs you. The time in the text is changed, Send is pressed, and the job goes back to waiting for next week"></div></figure>
     </div>
     <div class="minis" data-stagger>
       <figure class="mini">
-        <svg class="mini-viz handoff" viewBox="0 0 240 120" role="img" aria-label="The Briefer hands its answer to the Writer">
-          <line class="link" x1="62" y1="54" x2="178" y2="54"/>
-          <g class="bud a"><circle cx="58" cy="54" r="24"/><ellipse cx="50" cy="51" rx="2.6" ry="3.6"/><ellipse cx="66" cy="51" rx="2.6" ry="3.6"/></g>
-          <g class="bud b"><circle cx="182" cy="54" r="24"/><ellipse cx="174" cy="51" rx="2.6" ry="3.6"/><ellipse cx="190" cy="51" rx="2.6" ry="3.6"/></g>
-          <g class="parcel"><rect x="-8" y="-10" width="16" height="20" rx="2"/><line x1="-4" y1="-4" x2="4" y2="-4"/><line x1="-4" y1="1" x2="4" y2="1"/><animateMotion dur="2.8s" repeatCount="indefinite" path="M62,54 L178,54" keyPoints="0;0;1;1" keyTimes="0;0.2;0.7;1" calcMode="spline" keySplines="0 0 1 1;0.6 0 0.2 1;0 0 1 1"/></g>
-          <text x="58" y="104">Briefer</text><text x="182" y="104">Writer</text>
-        </svg>
-        <figcaption><b>Pass it on</b><span>One buddy’s answer starts the next.</span></figcaption>
-      </figure>
-      <figure class="mini">
-        <div class="mini-viz backup" role="img" aria-label="When one model is down, a backup takes over">
-          <div class="run"><span class="who">Briefer</span><span class="track-line"><i></i></span></div>
-          <div class="models-swap"><span class="m local">Local <em>✕</em></span><span class="m cloud">Claude <em>✓</em></span></div>
+        <div class="mini-viz cues" role="img" aria-label="A time, a meeting or new work on Canvas can start a job">
+          <div class="cue-list"><span class="cue">8:00 AM</span><span class="cue">Before a meeting</span><span class="cue">New on Canvas</span></div>
+          <span class="cue-line"><i></i></span>
+          <span class="cue-job">Job</span>
         </div>
-        <figcaption><b>Never stuck</b><span>A backup model steps in.</span></figcaption>
+        <figcaption><b>On time or on cue</b><span>Or when you press Run.</span></figcaption>
       </figure>
       <figure class="mini">
-        <div class="mini-viz memory" role="img" aria-label="A buddy writes short notes it remembers">
+        <div class="mini-viz held" role="img" aria-label="A prepared text waits until you press Send">
+          <div class="held-card"><b>Needs you</b><p>Library at 6 today?</p><div class="held-buttons"><span>No</span><span class="yes">Send</span></div></div>
+        </div>
+        <figcaption><b>Waits for your OK</b><span>Texts and reminders hold for up to a day.</span></figcaption>
+      </figure>
+      <figure class="mini">
+        <div class="mini-viz memory" role="img" aria-label="Notes you write for one job">
           <div class="notebook">
-            <span class="nb-head">Planner remembers</span>
-            <span class="note n1">exam on Friday</span>
-            <span class="note n2">prefers short replies</span>
-            <span class="note n3">lab partner: Maya</span>
+            <span class="nb-head">Notes for What’s due</span>
+            <span class="note n1">exams go first</span>
+            <span class="note n2">skip optional reading</span>
+            <span class="note n3">group by subject</span>
           </div>
         </div>
-        <figcaption><b>Remembers</b><span>Its own notes. Never yours.</span></figcaption>
+        <figcaption><b>Follows your notes</b><span>You write them, one set for each job.</span></figcaption>
       </figure>
     </div>
   </section>
@@ -347,7 +344,7 @@
       <article class="b"><div class="viz v-select" aria-hidden="true"><span class="opt">A</span><span class="opt">B</span><span class="opt pick">C</span><span class="opt">D</span><i class="box"></i><em>?</em></div><h3>Ask about a part</h3><p class="said-line">“explain option C”</p></article>
     </div>
     <div class="tags" aria-label="And also">
-      <span class="tags-label">And also</span><span>Draft emails</span><span>Text people</span><span>Browser errands</span><span>Apple Shortcuts</span><span>Native apps</span><span>Guided walkthroughs</span><span>Working on the page</span><span>Note cards</span><span>Glance cards</span><span>Canvas to calendar</span><span>Daily checklist</span><span>Study blocks</span><span>Automations</span><span>Group chats</span><span>Workflows</span><span>Ask the team</span><span>Learned shortcuts</span><span>Usage log</span><span>500+ apps</span><span>Hands-free</span><span>Any model</span><span>Meeting notes</span><span>Mail inbox</span><span>Proofread</span>
+      <span class="tags-label">And also</span><span>Draft emails</span><span>Text people</span><span>Browser errands</span><span>Apple Shortcuts</span><span>Native apps</span><span>Guided walkthroughs</span><span>Working on the page</span><span>Note cards</span><span>Glance cards</span><span>Canvas to calendar</span><span>Daily checklist</span><span>Study blocks</span><span>Ready-made jobs</span><span>Workflows</span><span>Learned shortcuts</span><span>Usage log</span><span>500+ apps</span><span>Hands-free</span><span>Any model</span><span>Meeting notes</span><span>Mail inbox</span><span>Proofread</span>
     </div>
   </section>
 
@@ -384,7 +381,7 @@
     <div><h2>Questions.</h2></div>
     <div class="faq-list">
       <details><summary>What leaves my Mac?</summary><p>By default, nothing. Speech to text, voice, OCR and the local model all run on-device. The only network use by default is a one-time download of the speech models and optional weather and places lookups, which send a place name or query, never a screenshot. If you pick a cloud model, your transcript and screenshots go to that provider, and Wisp says so.</p></details>
-      <details><summary>Can it do something I didn't want?</summary><p>Anything that sends, deletes, pays, posts, invites or runs a command shows a card first, even if you turned on auto-approve, and you can edit the wording before you allow it. Password and payment fields in the browser are refused outright. Scheduled automations only get tools that never prompt.</p></details>
+      <details><summary>Can it do something I didn't want?</summary><p>Anything that sends, deletes, pays, posts, invites or runs a command shows a card first, even if you turned on auto-approve, and you can edit the wording before you allow it. Password and payment fields in the browser are refused outright. A job that runs on its own can only read, unless you let it ask. Then it can prepare a text or a reminder, which waits for your click.</p></details>
       <details><summary>Is it really free?</summary><p>Yes. Wisp is open source under the AGPL-3.0 license, and the default setup costs nothing to run because the model, speech and voice are all on your Mac. If you choose a cloud model, you pay that provider with your own key or subscription.</p></details>
       <details><summary>Which Macs does it need?</summary><p>An Apple-silicon Mac on macOS 26 or later, since the notch uses Liquid Glass. 16 GB of memory is recommended for the local model.</p></details>
       <details><summary>Why isn't this notarized?</summary><p>Notarizing needs Apple's paid developer program. The install command downloads with curl, which macOS doesn't flag, and checks a checksum and signature first. The .dmg works too, after one right-click approval the first time. A notarized build may come later.</p></details>
@@ -406,12 +403,12 @@
   <p>Made to stay out of your way, with care.</p>
 </footer>
 
-<script src="wisp-ui.js?v=1"></script>
-<script src="app-preview.js?v=4"></script>
-<script src="scenes.js?v=3"></script>
+<script src="wisp-ui.js?v=2"></script>
+<script src="app-preview.js?v=5"></script>
+<script src="scenes.js?v=4"></script>
 <script src="kite.js?v=4"></script>
 <script src="glow.js?v=3"></script>
 <script src="motion.js?v=2"></script>
-<script src="visuals.js?v=2"></script>
+<script src="visuals.js?v=3"></script>
 </body>
 </html>
