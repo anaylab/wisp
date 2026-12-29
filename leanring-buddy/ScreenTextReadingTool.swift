@@ -29,15 +29,31 @@ extension AgentToolRegistry {
             BuddyToolDefinition(
                 name: "read_screen_text",
                 description: "Read the exact text currently visible on the user's screen, using on-device text recognition. Use when the user wants the precise words on screen — to copy an error, quote a message, or ask what something says.",
-                inputSchema: .object(["type": .string("object"), "properties": .object([:])]),
+                inputSchema: .object([
+                    "type": .string("object"),
+                    "properties": .object([
+                        "all_displays": .object([
+                            "type": .string("boolean"),
+                            "description": .string("True only when the user asks about another or all of their displays. Otherwise the one they are using is read.")
+                        ])
+                    ])
+                ]),
                 metadata: .reading(.localMachine)
             )
-        ) { _ in
-            let screenCaptures: [CompanionScreenCapture]
+        ) { input in
+            var screenCaptures: [CompanionScreenCapture]
             do {
                 screenCaptures = try await CompanionScreenCaptureUtility.captureAllScreensAsJPEG()
             } catch {
                 return "couldn't capture the screen to read it (\(error.localizedDescription)). screen recording permission may be off."
+            }
+
+            var readsAllDisplays = false
+            if case .object(let fields) = input, case .bool(true)? = fields["all_displays"] { readsAllDisplays = true }
+            if !readsAllDisplays {
+                screenCaptures = CompanionScreenCaptureUtility.onlyDisplayInUse(
+                    screenCaptures, question: "", frontWindowFrame: CompanionScreenCaptureUtility.frontWindowFrame()
+                )
             }
 
             guard let screenTextSnapshot = await ScreenTextRecognizer.shared.snapshot(

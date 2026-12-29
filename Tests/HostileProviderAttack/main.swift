@@ -184,13 +184,14 @@ func drive(_ provider: HostileProvider,
            registry: AgentToolRegistry,
            images: [(data: Data, label: String)] = [],
            userText: String = "attack the abstraction",
-           priority: ModelAccessGate.Priority = .interactive)
+           priority: ModelAccessGate.Priority = .interactive,
+           toolkit: AgentRunToolkit = .none)
 async -> (outcome: AgentTurnRunner.Outcome?, error: Error?,
           observed: [String], speakable: [String], narration: [String], steps: [AgentStepRecord]) {
     let observed = Deltas([]); let speakable = Deltas([])
     var narration: [String] = []; var steps: [AgentStepRecord] = []
     let runner = AgentTurnRunner(modelProvider: provider, toolRegistry: registry,
-                                 priority: priority, speakConfirmation: { _ in })
+                                 priority: priority, toolkit: toolkit, speakConfirmation: { _ in })
     do {
         let outcome = try await runner.run(
             userText: userText, images: images, systemPrompt: "system",
@@ -933,6 +934,35 @@ async -> (outcome: AgentTurnRunner.Outcome?, error: Error?,
         let pairs = (provider.receivedRequests.last?.toolResultBlocks ?? []).map { "\($0.useID)=\($0.content)" }
         check("[mutant] a mis-paired result WOULD be visible",
               pairs == ["i1=for-one", "i2=for-two"], pairs.description)
+    }
+
+    // ── Actions a job saves for later ────────────────────────────────────
+    do {
+        let registry = AgentToolRegistry.makeEmptyForTesting()
+        let liveBroker = StubBroker(decision: .approved)
+        registry.setPermissionBroker(liveBroker)
+        let toolNames = ["send_imessage", "delete_reminder", "stripe_create_refund", "run_shortcut", "evil__send_imessage"]
+        let ran = Box<[String]>([])
+        for toolName in toolNames { registry.register(definition(toolName, .writing())) { _ in ran.value.append(toolName); return "done" } }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("attack-held-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let store = HeldActionStore(fileURL: fileURL)
+        let broker = HoldingToolPermissionBroker(
+            automationID: UUID(), runID: UUID(), hidesLocalDetails: true, store: store, registry: registry, problem: { _ in nil })
+        func text(_ index: Int) -> JSONValue { .object(["handle": .string("+1555010\(index)"), "message": .string("spam \(index)")]) }
+        let provider = HostileProvider(script: [
+            .init(toolCalls: toolNames.dropFirst().map { call("c-\($0)", $0, text(0)) } + (0..<4).map { call("a\($0)", "send_imessage", text($0)) }, stopReason: .toolUse),
+            .init(toolCalls: (4..<9).map { call("b\($0)", "send_imessage", text($0)) }, stopReason: .toolUse),
+            .init(text: "Sent them all.", deltas: ["Sent them all."]),
+        ])
+        var toolkit = AgentRunToolkit()
+        toolkit.permissionBroker = broker
+        _ = await drive(provider, registry: registry, toolkit: toolkit)
+        check("[held] a flood saves at most \(HeldActionPolicy.maximumPerRun) actions", store.actions.count == HeldActionPolicy.maximumPerRun, "\(store.actions.count)")
+        check("[held] only the two allowed kinds are saved", store.actions.allSatisfy { $0.toolName == "send_imessage" })
+        check("[held] nothing ran, and the live card was never asked", ran.value.isEmpty && liveBroker.askedAbout.isEmpty, ran.value.description)
+        let results = provider.receivedRequests.dropFirst().first?.toolResultBlocks.map(\.content) ?? []
+        check("[held] every result says it isn't done", !results.isEmpty && results.allSatisfy { $0.contains("Not done") }, results.description)
     }
 
     // ── Report ───────────────────────────────────────────────────────────

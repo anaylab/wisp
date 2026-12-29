@@ -6,6 +6,9 @@
 
 import Foundation
 
+// `AgentRunToolkit` names it; nothing here asks for permission.
+@MainActor protocol ToolPermissionBroker: AnyObject, Sendable {}
+
 var failureCount = 0
 var checkCount = 0
 

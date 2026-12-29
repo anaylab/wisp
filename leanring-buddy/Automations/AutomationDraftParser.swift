@@ -181,11 +181,7 @@ nonisolated enum AutomationDraftParser {
             ? .never : .always
 
         // --- Buddy ---
-        let buddyChoice = chooseBuddy(for: lowercasedText, source: source, action: action, trigger: trigger, buddies: buddies)
-        if let note = buddyChoice.noteIfGuessed {
-            uncertainFields.insert(.buddy)
-            notes[.buddy] = note
-        }
+        let buddyID = namedBuddyID(in: lowercasedText, buddies: buddies)
 
         var instructionText = ""
         if case .askBuddy(let instruction) = action { instructionText = instruction }
@@ -196,7 +192,7 @@ nonisolated enum AutomationDraftParser {
         let draft = AutomationDraft(
             originalText: trimmedText,
             name: draftName,
-            buddyID: buddyChoice.buddyID,
+            buddyID: buddyID,
             trigger: trigger,
             source: source,
             action: action,
@@ -515,72 +511,15 @@ nonisolated enum AutomationDraftParser {
 
     // MARK: - Buddy
 
-    private struct BuddyChoice {
-        let buddyID: UUID?
-        let noteIfGuessed: String?
-    }
-
-    private static func chooseBuddy(
-        for lowercasedText: String,
-        source: AutomationSource,
-        action: AutomationAction,
-        trigger: AutomationTrigger,
-        buddies: [AutomationBuddyReference]
-    ) -> BuddyChoice {
-        guard !buddies.isEmpty else { return BuddyChoice(buddyID: nil, noteIfGuessed: nil) }
-
-        // A buddy named in the sentence wins ("ask Planner to ...").
+    /// Only a buddy named in the sentence ("ask Planner to ..."). Otherwise the job is Wisp's own.
+    private static func namedBuddyID(in lowercasedText: String, buddies: [AutomationBuddyReference]) -> UUID? {
         if let namedBuddy = buddies.first(where: { buddy in
             lowercasedText.range(of: "\\b\(NSRegularExpression.escapedPattern(for: buddy.name.lowercased()))\\b", options: .regularExpression) != nil
         }) {
-            return BuddyChoice(buddyID: namedBuddy.id, noteIfGuessed: nil)
+            return namedBuddy.id
         }
 
-        func buddyNamed(containing fragment: String) -> AutomationBuddyReference? {
-            buddies.first { $0.name.lowercased().contains(fragment) }
-        }
-
-        let mentionsStudy = lowercasedText.contains("study") || lowercasedText.contains("focus")
-        if mentionsStudy, let focusBuddy = buddyNamed(containing: "focus") {
-            return BuddyChoice(buddyID: focusBuddy.id, noteIfGuessed: nil)
-        }
-
-        let isAboutPlanning: Bool = {
-            switch source {
-            case .canvasDeadlines, .reminders, .todaysCalendar: return true
-            default: break
-            }
-            switch action {
-            case .syncCanvas, .buildDailyChecklist, .proposeStudyBlocks: return true
-            case .askBuddy, .replayLearnedShortcut: break
-            }
-            return ["checklist", "plan my", "deadline", "assignment"].contains { lowercasedText.contains($0) }
-        }()
-        if isAboutPlanning {
-            if case .event(.meetingStarting) = trigger, let briefer = buddyNamed(containing: "brief") {
-                return BuddyChoice(buddyID: briefer.id, noteIfGuessed: nil)
-            }
-            if let plannerBuddy = buddyNamed(containing: "planner") ?? buddies.first(where: { $0.specialty == .planner }) {
-                return BuddyChoice(buddyID: plannerBuddy.id, noteIfGuessed: nil)
-            }
-        }
-
-        if case .event(.screenTextAppears) = trigger, let watcher = buddies.first(where: { $0.specialty == .watcher }) {
-            return BuddyChoice(buddyID: watcher.id, noteIfGuessed: nil)
-        }
-        if ["summarize", "summarise", "news", "search", "research", "hacker news", "headlines"].contains(where: lowercasedText.contains),
-           let researcher = buddies.first(where: { $0.specialty == .researcher }) {
-            return BuddyChoice(buddyID: researcher.id, noteIfGuessed: nil)
-        }
-        if ["brief", "morning", "summary"].contains(where: lowercasedText.contains), let briefer = buddyNamed(containing: "brief") {
-            return BuddyChoice(buddyID: briefer.id, noteIfGuessed: nil)
-        }
-
-        let fallbackBuddy = buddyNamed(containing: "brief") ?? buddies[0]
-        return BuddyChoice(
-            buddyID: fallbackBuddy.id,
-            noteIfGuessed: buddies.count > 1 ? "I picked \(fallbackBuddy.name). Change it if you meant another buddy." : nil
-        )
+        return nil
     }
 
     // MARK: - Optional model assist

@@ -5,7 +5,8 @@
 //  Four short steps, one screen each, every one skippable: pick a look, pick the Planner's work
 //  style, optionally link Canvas, and switch on up to three ready-made automations. Shown once
 //  over Today and reopenable from Settings -> General. Nothing runs and nothing is switched on
-//  until the user taps; Skip leaves the step exactly as it was.
+//  until the user taps; Skip leaves the step exactly as it was. While Buddies are hidden there is
+//  no Planner to pick a style for, so that step is left out.
 //
 
 import SwiftUI
@@ -25,7 +26,7 @@ struct FirstRunSetupFlow: View {
             case .theme: return "Pick a look"
             case .personality: return "How should your Planner work?"
             case .canvas: return "Connect Canvas"
-            case .automations: return "Switch on a few automations"
+            case .automations: return "Switch on a few jobs"
             }
         }
     }
@@ -159,14 +160,14 @@ struct FirstRunSetupFlow: View {
 
     private var progressDots: some View {
         HStack(spacing: 6) {
-            ForEach(SetupStep.allCases, id: \.rawValue) { setupStep in
+            ForEach(steps, id: \.rawValue) { setupStep in
                 Capsule()
                     .fill(setupStep.rawValue <= currentStep.rawValue ? WispColor.accent : WispColor.surface3)
                     .frame(width: setupStep == currentStep ? 22 : 8, height: 6)
             }
         }
         .animation(WispMotion.quick, value: currentStep)
-        .accessibilityLabel("Step \(currentStep.rawValue + 1) of \(SetupStep.allCases.count)")
+        .accessibilityLabel("Step \((steps.firstIndex(of: currentStep) ?? 0) + 1) of \(steps.count)")
     }
 
     private var footerButtons: some View {
@@ -182,7 +183,11 @@ struct FirstRunSetupFlow: View {
         }
     }
 
-    private var isLastStep: Bool { currentStep == SetupStep.allCases.last }
+    private var steps: [SetupStep] {
+        SetupStep.allCases.filter { $0 != .personality || !WispBuddiesPreference.isHiddenNow }
+    }
+
+    private var isLastStep: Bool { currentStep == steps.last }
 
     // MARK: - Actions
 
@@ -240,7 +245,7 @@ struct FirstRunSetupFlow: View {
     }
 
     private func advance() {
-        guard let nextStep = SetupStep(rawValue: currentStep.rawValue + 1) else { return }
+        guard let nextStep = steps.first(where: { $0.rawValue > currentStep.rawValue }) else { return }
         withAnimation(WispMotion.smooth) { currentStep = nextStep }
     }
 
@@ -273,12 +278,10 @@ struct FirstRunSetupFlow: View {
 
     private func switchOn(_ template: AutomationTemplate) {
         if let alreadyThere = existingAutomation(matching: template) {
-            automationStore.setEnabled(true, forAutomationID: alreadyThere.id)
+            AutomationEngine.shared.setPaused(false, forAutomationID: alreadyThere.id)
             return
         }
-        let starterBuddyID = StarterBuddyDefinition.definition(for: template.suggestedStarterBuddy).id
-        let ownerBuddyID = buddyStore.buddy(withID: starterBuddyID) != nil ? starterBuddyID : nil
-        var draftFromTemplate = AutomationDraft(template: template, buddyID: ownerBuddyID)
+        var draftFromTemplate = AutomationDraft(template: template, buddyID: nil)
         // The Jobs-driven pair keep their old origin so the migration never makes a second copy.
         switch template.action {
         case .syncCanvas: draftFromTemplate.legacyOrigin = .jobsCanvas
@@ -286,14 +289,14 @@ struct FirstRunSetupFlow: View {
         default: break
         }
         draftFromTemplate.isEnabled = true
-        automationStore.add(draftFromTemplate.makeAutomation(id: UUID(), now: Date()))
+        AutomationDraftSaving.save(draftFromTemplate.makeAutomation(id: UUID(), now: Date()))
     }
 }
 
 /// The Settings -> General row that reopens the setup.
 struct FirstRunSetupAgainRow: View {
     var body: some View {
-        SettingRow(title: "Setup", detail: "Look, work style, Canvas and first automations.") {
+        SettingRow(title: "Setup", detail: WispBuddiesPreference.isHiddenNow ? "Look, Canvas and first jobs." : "Look, work style, Canvas and first jobs.") {
             Button("Run setup again") {
                 WispFirstRunState.shared.reset()
             }

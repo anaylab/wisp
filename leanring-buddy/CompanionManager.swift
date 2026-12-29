@@ -607,6 +607,9 @@ final class CompanionManager: ObservableObject {
     private var askAboutPartShortcutCancellable: AnyCancellable?
     private var saveWorkedSolutionShortcutCancellable: AnyCancellable?
     private var radialMenuShortcutCancellable: AnyCancellable?
+    private var proofreadShortcutCancellable: AnyCancellable?
+    private var summarizeShortcutCancellable: AnyCancellable?
+    private var draftReplyShortcutCancellable: AnyCancellable?
     private let radialMenuController = RadialMenuController()
     /// The capture / save-panel round trip of "Save Worked Solution…", kept so
     /// a second request while one is open is ignored.
@@ -691,6 +694,30 @@ final class CompanionManager: ObservableObject {
                 self.beginAskAboutRegion()
             }
 
+        draftReplyShortcutCancellable = monitor.draftReplyShortcutPublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in
+                guard let self, !self.isListeningPaused else { return }
+                self.abandonRecordingStartedByHeldChord()
+                self.draftReplyInFocusedBox()
+            }
+
+        summarizeShortcutCancellable = monitor.summarizeShortcutPublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in
+                guard let self, !self.isListeningPaused else { return }
+                self.abandonRecordingStartedByHeldChord()
+                Summarize.shared.start()
+            }
+
+        proofreadShortcutCancellable = monitor.proofreadShortcutPublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in
+                guard let self, !self.isListeningPaused else { return }
+                self.abandonRecordingStartedByHeldChord()
+                Proofread.shared.run()
+            }
+
         radialMenuShortcutCancellable = monitor.radialMenuShortcutPublisher
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
@@ -737,6 +764,7 @@ final class CompanionManager: ObservableObject {
     func setListeningPaused(_ shouldPause: Bool) {
         guard shouldPause != isListeningPaused else { return }
         isListeningPaused = shouldPause
+        if !shouldPause { NeedsYouDismissals.shared.alerts.conditionCleared(id: "listening-paused") }
         // Pausing mid-hold would otherwise leave the recording running, since
         // the release that ends it is now ignored.
         if shouldPause && buddyDictationManager.isDictationInProgress {
@@ -827,7 +855,12 @@ final class CompanionManager: ObservableObject {
         liveTranscript = partialTranscript
     }
 
+    /// Whether the pointer says which display the question is about. False once a question is typed or
+    /// a button in Wisp is clicked, since the pointer is then on Wisp itself.
+    private var questionGoesByPointer = false
+
     private func startSpeculativeScreenCapture() {
+        questionGoesByPointer = true
         speculativeScreenCaptureTask?.cancel()
         speculativeScreenCaptureTask = Task {
             try await CompanionScreenCaptureUtility.captureAllScreensAsJPEG()
@@ -1134,7 +1167,7 @@ final class CompanionManager: ObservableObject {
             RadialMenuItem(id: "askAboutPart", title: "Ask about a part", symbolName: "viewfinder") { [weak self] in
                 self?.beginAskAboutRegion()
             },
-            RadialMenuItem(id: "newAutomation", title: "New automation", symbolName: "bolt.fill") {
+            RadialMenuItem(id: "newAutomation", title: "New job", symbolName: "bolt.fill") {
                 WispWindowRouter.shared.presentNewAutomation()
                 WispWindowNavigator.open(.automations)
             },
@@ -1549,6 +1582,7 @@ final class CompanionManager: ObservableObject {
         ttsProvider.stopPlayback()
         liveTranscript = ""
         startSpeculativeScreenCapture()
+        questionGoesByPointer = false
 
         pendingKeyboardShortcutStartTask?.cancel()
         pendingKeyboardShortcutStartTask = Task {
@@ -1570,13 +1604,6 @@ final class CompanionManager: ObservableObject {
         }
     }
 
-    /// The notch reply's "Follow up" action. Opens the text composer; no extra
-    /// plumbing is needed for context because `conversationTranscript` already
-    /// carries the recent turns into the next request.
-    func beginFollowUpQuestion() {
-        openTextComposer(keepingFocusedScreenRegion: true)
-    }
-
     // MARK: - Conversation in the Wisp window
 
     /// Lifts the conversation out of the notch into the Wisp window's Chat page —
@@ -1591,14 +1618,19 @@ final class CompanionManager: ObservableObject {
         openTextComposer()
     }
 
-    /// Today's ask bar and the Chat page: runs a typed question exactly as the
-    /// text composer does. Today closes the window first so the screenshot
-    /// shows the user's work rather than Wisp's own window.
-    func askTypedQuestion(_ typedQuestion: String) {
-        // Today's ask bar and the Chat page are fresh questions about the whole
-        // screen, not follow-ups about a part chosen earlier.
-        clearFocusedScreenRegion()
+    /// The Wisp window's box, the command bar and the notch's box: runs a typed question exactly as
+    /// the text composer does. A follow-up typed under an answer stays about the part of the screen
+    /// chosen earlier; any other question is about the whole screen.
+    func askTypedQuestion(_ typedQuestion: String, keepingFocusedScreenRegion: Bool = false) {
+        if !keepingFocusedScreenRegion { clearFocusedScreenRegion() }
         submitTextComposerQuery(typedQuestion)
+    }
+
+    /// "New chat": the next question starts without the earlier ones in front of the model. Nothing
+    /// is deleted; the earlier chat stays in History, the sidebar and `conversation.json`.
+    func startNewConversation() {
+        ConversationBoundaryStore.shared.markStart()
+        conversationTranscript.removeAll()
     }
 
     /// Runs a typed question through the same pipeline as a spoken one: the answer
@@ -1617,6 +1649,7 @@ final class CompanionManager: ObservableObject {
         // Let the composer window finish closing before the screenshot is taken,
         // so it is not captured in the frame the model sees.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.questionGoesByPointer = false
             self?.sendTranscriptToClaudeWithScreenshot(transcript: trimmedQuery)
         }
     }
@@ -1737,6 +1770,7 @@ final class CompanionManager: ObservableObject {
         // A short delay lets the panels finish animating out so they are not
         // captured in the screenshot the turn is about to take.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.questionGoesByPointer = false
             self?.sendTranscriptToClaudeWithScreenshot(
                 transcript: skillInstruction,
                 historyTitle: AgentTaskRecord.skillRunTitlePrefix + skillName
@@ -1806,6 +1840,7 @@ final class CompanionManager: ObservableObject {
 
         // Let the panels finish animating out before the capture.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.questionGoesByPointer = false
             self?.sendTranscriptToClaudeWithScreenshot(
                 transcript: routinePrompt,
                 historyTitle: AgentTaskRecord.routineRunTitlePrefix + routine.name
@@ -1828,6 +1863,83 @@ final class CompanionManager: ObservableObject {
     /// been dealt with — selected, or not found — and the turn goes on as is.
     /// `skipsLearnedShortcuts` is set when a learned shortcut failed before doing
     /// anything and the request is being handed to the model instead.
+    /// The screen as the model saw it this turn: what went with the question, or what it looked at.
+    private final class ScreenSeenByModel {
+        var captures: [CompanionScreenCapture]
+        var accessibilityElementSnapshot: AccessibilityElementSnapshot?
+        var screenTextSnapshot: ScreenTextSnapshot?
+        var wasSent: Bool
+        /// The element and text lists handed over by looks, which must not reach the stored transcript.
+        var contextTextsFromLooking: [String] = []
+
+        init(
+            captures: [CompanionScreenCapture],
+            accessibilityElementSnapshot: AccessibilityElementSnapshot?,
+            screenTextSnapshot: ScreenTextSnapshot?,
+            wasSent: Bool
+        ) {
+            self.captures = captures
+            self.accessibilityElementSnapshot = accessibilityElementSnapshot
+            self.screenTextSnapshot = screenTextSnapshot
+            self.wasSent = wasSent
+        }
+    }
+
+    /// Each label states the screenshot's real pixel size, so coordinates the model writes are in
+    /// the image's own space.
+    private static func labeledImages(from captures: [CompanionScreenCapture]) -> [(data: Data, label: String)] {
+        captures.map { capture in
+            let dimensionInfo = " (image dimensions: \(capture.screenshotWidthInPixels)x\(capture.screenshotHeightInPixels) pixels)"
+            return (data: capture.imageData, label: capture.label + dimensionInfo)
+        }
+    }
+
+    /// False when the front app is on a display that was left out, so its button list must be too.
+    private static func isWindow(_ windowFrame: CGRect?, shownIn captures: [CompanionScreenCapture]) -> Bool {
+        guard let windowFrame else { return true }
+        return captures.contains { $0.displayFrame.intersects(windowFrame) }
+    }
+
+    /// Answers `look_at_screen`. Hands over the screen from the moment of the question, which is what
+    /// the user meant and not whatever they opened since, unless a tool has changed it meanwhile.
+    private static func lookAtScreen(
+        updating screen: ScreenSeenByModel,
+        accessibilityElementSnapshotTask: Task<AccessibilityElementSnapshot?, Never>?,
+        frontWindowFrame: CGRect?,
+        question: String,
+        goesByPointer: Bool,
+        screenMayHaveChanged: Bool
+    ) async -> AgentScreenLook? {
+        if screenMayHaveChanged || screen.captures.isEmpty {
+            async let freshElements = AccessibilityElementSnapshotter.captureFrontmostApplicationSnapshot()
+            guard let freshCaptures = try? await CompanionScreenCaptureUtility.captureAllScreensAsJPEG(),
+                  !freshCaptures.isEmpty else { return nil }
+            let freshWindowFrame = CompanionScreenCaptureUtility.frontWindowFrame()
+            screen.captures = CompanionScreenCaptureUtility.onlyDisplayInUse(
+                freshCaptures, question: question, frontWindowFrame: freshWindowFrame, goesByPointer: goesByPointer
+            )
+            let elements = await freshElements
+            screen.accessibilityElementSnapshot = isWindow(freshWindowFrame, shownIn: screen.captures) ? elements : nil
+        } else {
+            let elements = await accessibilityElementSnapshotTask?.value
+            screen.accessibilityElementSnapshot = isWindow(frontWindowFrame, shownIn: screen.captures) ? elements : nil
+        }
+        screen.screenTextSnapshot = await ScreenTextRecognizer.shared.snapshot(
+            for: screen.captures,
+            waitingAtMost: ScreenTextRecognizer.turnWaitBudgetSeconds
+        )
+        guard !Task.isCancelled else { return nil }
+
+        let contextText = ScreenTextSnapshot.screenContextPromptText(
+            accessibilityElementPromptText: screen.accessibilityElementSnapshot?.promptText() ?? "",
+            screenTextSnapshot: screen.screenTextSnapshot
+        )
+        screen.contextTextsFromLooking.append(contextText)
+        screen.wasSent = true
+        PerfMetricsRecorder.shared.recordScreenshotDecision(didAttach: true)
+        return AgentScreenLook(images: labeledImages(from: screen.captures), contextText: contextText)
+    }
+
     private func sendTranscriptToClaudeWithScreenshot(
         transcript: String,
         historyTitle: String? = nil,
@@ -2031,8 +2143,10 @@ final class CompanionManager: ObservableObject {
         // how long a turn takes, so timings are only comparable between turns
         // that made the same choice. Reuses the client's own predicate rather
         // than restating the rule. The screen-relevance heuristic only gates
-        // the local model, whose vision encoding is the costly part; a cloud
-        // provider is sent the screenshot regardless.
+        // the local model, whose vision encoding is the costly part. A cloud model
+        // gets the screen only when the question is clearly about it
+        // (`ScreenQuestionPolicy`), since that sends it off this Mac; otherwise
+        // it can ask through `look_at_screen`.
         //
         // This decision must gate the images actually sent below — not just the
         // metric. A local vision model handed an irrelevant screenshot does not
@@ -2040,9 +2154,14 @@ final class CompanionManager: ObservableObject {
         // instead of the question (e.g. a "coffee near me" turn reading whatever
         // window happens to be open), so a world question like a places request
         // only behaves when the screen is left out.
-        let shouldAttachScreenshot = !isSelectedModelProviderLocal
-            || LocalOllamaAPI.promptLikelyRefersToScreen(transcript)
-            || focusedScreenRegion != nil
+        let shouldAttachScreenshot = focusedScreenRegion != nil
+            || (isSelectedModelProviderLocal
+                ? LocalOllamaAPI.promptLikelyRefersToScreen(transcript)
+                : ScreenQuestionPolicy.isClearlyAboutScreen(transcript))
+        let modelCanAskToLook = !shouldAttachScreenshot
+            && !isSelectedModelProviderLocal
+            && Self.isAgentModeEnabled
+            && selectedModelProvider.capabilities.supportsVision
         PerfMetricsRecorder.shared.recordScreenshotDecision(didAttach: shouldAttachScreenshot)
         // For the usage log: when this turn began, and which provider ran it
         // (captured now, since the user can switch providers mid-turn).
@@ -2077,16 +2196,31 @@ final class CompanionManager: ObservableObject {
                 // Accessibility permission; pointing then falls back to
                 // coordinates.
                 let accessibilityElementSnapshotTask: Task<AccessibilityElementSnapshot?, Never>? =
-                    shouldAttachScreenshot
+                    shouldAttachScreenshot || modelCanAskToLook
                         ? Task { await AccessibilityElementSnapshotter.captureFrontmostApplicationSnapshot() }
                         : nil
 
-                // Every connected display goes along, so the model sees the whole workspace.
+                // The local model sees every connected display. A cloud model is sent the one in use.
+                let sendsOnlyDisplayInUse = !isSelectedModelProviderLocal
+                let frontWindowFrame = CompanionScreenCaptureUtility.frontWindowFrame()
+                let goesByPointer = questionGoesByPointer
                 PerfMetricsRecorder.shared.beginPhase(.screenCapture)
-                let screenCaptures = try await claimScreenCaptures()
+                let allScreenCaptures = try await claimScreenCaptures()
                 PerfMetricsRecorder.shared.endPhase(.screenCapture)
+                let screenCaptures = sendsOnlyDisplayInUse
+                    ? CompanionScreenCaptureUtility.onlyDisplayInUse(
+                        allScreenCaptures,
+                        question: transcript,
+                        frontWindowFrame: frontWindowFrame,
+                        selectedDisplayFrame: focusedScreenRegion?.displayFrameInAppKitCoordinates,
+                        goesByPointer: goesByPointer
+                    )
+                    : allScreenCaptures
 
-                let accessibilityElementSnapshot = await accessibilityElementSnapshotTask?.value
+                let accessibilityElementSnapshot = shouldAttachScreenshot
+                    && Self.isWindow(frontWindowFrame, shownIn: screenCaptures)
+                    ? await accessibilityElementSnapshotTask?.value
+                    : nil
                 // On-device OCR of the same screenshots, started when they were
                 // captured, so the model can quote the screen's text and point
                 // at a line by id ([POINT:t7:label]). Waits at most ~400ms for
@@ -2144,7 +2278,24 @@ final class CompanionManager: ObservableObject {
                     )
                 }
 
-                let perTurnContextText = [accessibilityElementPromptText, focusedRegionPromptText, brainPromptContextText]
+                // Tags in the reply resolve against the screen the model saw, which is the one it
+                // looked at when the question went without.
+                let screenSeenByModel = ScreenSeenByModel(
+                    captures: screenCaptures,
+                    accessibilityElementSnapshot: accessibilityElementSnapshot,
+                    screenTextSnapshot: screenTextSnapshot,
+                    wasSent: shouldAttachScreenshot
+                )
+                let missingScreenNote: String
+                if modelCanAskToLook {
+                    missingScreenNote = ScreenQuestionPolicy.noteWhenModelCanLook
+                } else if !shouldAttachScreenshot && !isSelectedModelProviderLocal {
+                    missingScreenNote = ScreenQuestionPolicy.noteWhenModelCannotLook
+                } else {
+                    missingScreenNote = ""
+                }
+
+                let perTurnContextText = [missingScreenNote, accessibilityElementPromptText, focusedRegionPromptText, brainPromptContextText]
                     .filter { !$0.isEmpty }
                     .joined(separator: "\n\n")
 
@@ -2159,10 +2310,7 @@ final class CompanionManager: ObservableObject {
                 // model answers the question itself rather than describing
                 // whatever is on screen. Screens are still captured (cheaply,
                 // speculatively) so the choice stays here and nowhere else.
-                let labeledImages: [(data: Data, label: String)] = shouldAttachScreenshot ? screenCaptures.map { capture in
-                    let dimensionInfo = " (image dimensions: \(capture.screenshotWidthInPixels)x\(capture.screenshotHeightInPixels) pixels)"
-                    return (data: capture.imageData, label: capture.label + dimensionInfo)
-                } : []
+                let labeledImages = shouldAttachScreenshot ? Self.labeledImages(from: screenCaptures) : []
                 let labeledImagesIncludingCloseUp = labeledImages + (focusedRegionCloseUpImage.map { [$0] } ?? [])
 
                 // Prior exchanges, projected down to what this request should
@@ -2180,6 +2328,7 @@ final class CompanionManager: ObservableObject {
                 // — the agent loop reports the messages it actually built, and
                 // the single-call path has only the question and the answer.
                 var messagesFromThisTurn: [BuddyChatMessage]
+                var turnEndedOnGarbledToolCall = false
                 if Self.isAgentModeEnabled {
                     // Tools are in play, so the reply may take several model
                     // calls. Hold off the keep-warm heartbeat for the duration
@@ -2187,8 +2336,24 @@ final class CompanionManager: ObservableObject {
                     isAgentTurnInProgress = true
                     defer { isAgentTurnInProgress = false }
 
+                    var runToolkit = AgentRunToolkit()
+                    if modelCanAskToLook {
+                        // One way to see the screen, so the usage log and History can say it was seen.
+                        runToolkit.excludedToolNames = ["read_screen_text"]
+                        runToolkit.lookAtScreen = { screenMayHaveChanged in
+                            await Self.lookAtScreen(
+                                updating: screenSeenByModel,
+                                accessibilityElementSnapshotTask: accessibilityElementSnapshotTask,
+                                frontWindowFrame: frontWindowFrame,
+                                question: transcript,
+                                goesByPointer: goesByPointer,
+                                screenMayHaveChanged: screenMayHaveChanged
+                            )
+                        }
+                    }
                     let runner = AgentTurnRunner(
                         modelProvider: selectedModelProvider,
+                        toolkit: runToolkit,
                         speakConfirmation: { [weak self] question in
                             guard let self else { return }
                             await self.speakConfirmationQuestion(question)
@@ -2215,11 +2380,15 @@ final class CompanionManager: ObservableObject {
                     fullResponseText = outcome.terminalText
                     usageCountsFromThisTurn = outcome.usage
                     messagesFromThisTurn = outcome.messages
-                    holdLearnedShortcutOfferIfPossible(
-                        transcript: transcript,
-                        historyTitle: historyTitle,
-                        agentOutcome: outcome
-                    )
+                    turnEndedOnGarbledToolCall = outcome.endedOnGarbledToolCall
+                    // Half a request isn't worth replaying.
+                    if !outcome.endedOnGarbledToolCall {
+                        holdLearnedShortcutOfferIfPossible(
+                            transcript: transcript,
+                            historyTitle: historyTitle,
+                            agentOutcome: outcome
+                        )
+                    }
                 } else {
                     AgentTaskRegistry.shared.appendStep(
                         AgentStepRecord(kind: .modelCall, summary: "Asking \(ActiveStackReadout.shared.chatModelName)"),
@@ -2338,9 +2507,9 @@ final class CompanionManager: ObservableObject {
                 let accessibilityElementRegionResolver: (String) -> AccessibilityElementResolvedRegion? = { elementID in
                     Self.resolveScreenElementRegion(
                         elementID: elementID,
-                        accessibilityElementSnapshot: accessibilityElementSnapshot,
-                        screenTextSnapshot: screenTextSnapshot,
-                        screenCaptures: screenCaptures
+                        accessibilityElementSnapshot: screenSeenByModel.accessibilityElementSnapshot,
+                        screenTextSnapshot: screenSeenByModel.screenTextSnapshot,
+                        screenCaptures: screenSeenByModel.captures
                     )
                 }
                 let annotationResult = ScreenAnnotationParser.parse(
@@ -2412,14 +2581,14 @@ final class CompanionManager: ObservableObject {
                     // rather than drawn all at once.
                     let didStartGuidedWalkthrough = beginGuidedWalkthrough(
                         from: annotationsToDraw,
-                        screenCaptures: screenCaptures,
+                        screenCaptures: screenSeenByModel.captures,
                         requestText: transcript
                     )
                     if !didStartGuidedWalkthrough {
                         // A lone [STEP:] has no position and nothing to draw.
                         let placedAnnotations = annotationsToDraw.filter { !$0.isUnplacedWalkthroughStep }
                         if !placedAnnotations.isEmpty {
-                            applyAnnotations(placedAnnotations, from: screenCaptures)
+                            applyAnnotations(placedAnnotations, from: screenSeenByModel.captures)
                         }
                     }
                 }
@@ -2450,11 +2619,13 @@ final class CompanionManager: ObservableObject {
                 // at `a12` next turn when `a12` has become a different element;
                 // the brain pages were picked for this request, and the next
                 // one picks its own.
-                if !perTurnContextText.isEmpty {
+                let contextTextsToDrop = Set([perTurnContextText] + screenSeenByModel.contextTextsFromLooking)
+                    .subtracting([""])
+                if !contextTextsToDrop.isEmpty {
                     recordedMessages = recordedMessages.map { recordedMessage in
                         var messageWithoutElementList = recordedMessage
                         messageWithoutElementList.blocks.removeAll { block in
-                            if case .text(let blockText) = block { return blockText == perTurnContextText }
+                            if case .text(let blockText) = block { return contextTextsToDrop.contains(blockText) }
                             return false
                         }
                         return messageWithoutElementList
@@ -2511,12 +2682,16 @@ final class CompanionManager: ObservableObject {
                     }
                 }
 
-                AgentTaskRegistry.shared.finishTask(taskID, status: .succeeded, finalText: spokenText)
+                AgentTaskRegistry.shared.finishTask(
+                    taskID,
+                    status: turnEndedOnGarbledToolCall ? .failed(spokenText) : .succeeded,
+                    finalText: spokenText
+                )
                 UsageLogStore.shared.recordTurn(
                     providerIdentifier: usageLogProviderIdentifier,
                     counts: usageCountsFromThisTurn,
                     durationSeconds: Date().timeIntervalSince(usageLogTurnStartedAt),
-                    screenshotWasAttached: shouldAttachScreenshot,
+                    screenshotWasAttached: screenSeenByModel.wasSent,
                     isBackgroundRun: false
                 )
                 PerfMetricsRecorder.shared.completeTurn()
@@ -3375,17 +3550,42 @@ final class CompanionManager: ObservableObject {
     // nothing it does can lean on session auto-approve; a person pressing Run now gets the
     // buddy's normal toolkit and the normal confirmation floor.
 
-    /// Whether this automation's model leaves the Mac (a cloud buddy, or Wisp set to a cloud provider).
-    func automationRunSendsDataOffThisMachine(buddy: WispBuddy?) -> Bool {
-        automationModelProvider(for: buddy).deployment.sendsDataOffThisMachine
+    /// Whether this automation's model leaves the Mac (its own cloud model, or Wisp's).
+    func automationRunSendsDataOffThisMachine(settings: ResolvedAutomationSettings) -> Bool {
+        automationModelProvider(for: settings).deployment.sendsDataOffThisMachine
     }
 
-    private func automationModelProvider(for buddy: WispBuddy?) -> any ModelProvider {
-        buddy?.modelChoice.map(ModelProviderFactory.make) ?? selectedModelProvider
+    private func automationModelProvider(for settings: ResolvedAutomationSettings) -> any ModelProvider {
+        settings.modelChoice.map(ModelProviderFactory.make) ?? selectedModelProvider
     }
 
-    private func automationSystemPrompt(for buddy: WispBuddy?, continuesBuddyThread: Bool) -> String {
-        guard let buddy else { return Self.companionVoiceResponseSystemPrompt }
+    /// The buddy whose notes, files and chat the run may use: none when the job's model belongs to
+    /// another provider than the buddy's (`AutomationSettingsResolver.sharesProvider`).
+    private func buddyWhoseDataTheRunMayUse(_ buddy: WispBuddy?, settings: ResolvedAutomationSettings) -> WispBuddy? {
+        let sharesProvider = AutomationSettingsResolver.sharesProvider(
+            settings: settings, buddy: buddy, wispProvider: BuddyChatProviderSelection.current
+        )
+        return sharesProvider ? buddy : nil
+    }
+
+    /// The buddy whose files the job was given, unless they would go to a cloud provider the user
+    /// hasn't allowed for this job (the same rule as its notes).
+    private func filesBuddyID(for automation: Automation, settings: ResolvedAutomationSettings) -> UUID? {
+        let cloudProvider = settings.cloudProvider(wispProvider: BuddyChatProviderSelection.current)
+        guard cloudProvider == nil
+            || AutomationCloudPrivacy.isAcknowledged(automation.acknowledgedProvider, forProviderID: cloudProvider?.rawValue)
+        else { return nil }
+        return automation.settings?.filesBuddyID
+    }
+
+    private func automationSystemPrompt(for buddy: WispBuddy?, continuesBuddyThread: Bool, filesBuddyID: UUID?) -> String {
+        guard let buddy else {
+            let fileNames = filesBuddyID.map { BuddyFileLibrary.shared.attachments(ofBuddyWithID: $0).map(\.fileName) } ?? []
+            guard !fileNames.isEmpty else { return Self.companionVoiceResponseSystemPrompt }
+            return Self.companionVoiceResponseSystemPrompt
+                + "\n\nThe user gave you these files for this job. Open one with \(BuddyRunToolkitBuilder.readMyFileToolName): "
+                + fileNames.joined(separator: ", ")
+        }
         return Self.companionVoiceResponseSystemPrompt
             + BuddyThreadPolicy.systemPromptAddendum(
                 buddyName: buddy.name,
@@ -3396,58 +3596,6 @@ final class CompanionManager: ObservableObject {
             + (continuesBuddyThread ? BuddyMemoryStore.shared.promptInstructions(forBuddyWithID: buddy.id) : "")
     }
 
-    private func automationToolkit(buddy: WispBuddy?, modelSendsDataOffThisMachine: Bool, isUnattended: Bool) -> AgentRunToolkit {
-        var excludedToolNames = BuddyRunToolPolicy.excludedToolNames(modelSendsDataOffThisMachine: modelSendsDataOffThisMachine)
-        excludedToolNames.insert("do_in_background")
-
-        guard isUnattended else {
-            if let buddy {
-                return BuddyRunToolkitBuilder.toolkit(
-                    forBuddyWithID: buddy.id,
-                    modelSendsDataOffThisMachine: modelSendsDataOffThisMachine,
-                    toolAccess: buddy.toolAccess,
-                    // An automation never asks another buddy: no chains, no hidden cloud hop.
-                    delegation: nil
-                )
-            }
-            return AgentRunToolkit(excludedToolNames: excludedToolNames)
-        }
-
-        let buddyToolAccess = buddy?.toolAccess
-        return AgentRunToolkit(
-            excludedToolNames: excludedToolNames,
-            // The registry is main-actor; the run loop asks from the main actor.
-            permitsRegistryTool: { toolName in
-                let toolFacts = MainActor.assumeIsolated {
-                    (
-                        requiresConfirmation: AgentToolRegistry.shared.requiresConfirmation(forToolNamed: toolName),
-                        // An unknown tool declares nothing, so it is treated as writing.
-                        isReadOnly: AgentToolRegistry.shared.metadata(forToolNamed: toolName)?.readOnly ?? false,
-                        readsLocalOrAccountData: AgentToolRegistry.shared.metadata(forToolNamed: toolName).map { $0.dataSource != .none } ?? true
-                    )
-                }
-                return AutomationToolPolicy.permitsToolInUnattendedRun(
-                    toolName: toolName,
-                    requiresConfirmation: toolFacts.requiresConfirmation,
-                    isReadOnly: toolFacts.isReadOnly,
-                    readsLocalOrAccountData: toolFacts.readsLocalOrAccountData,
-                    runsOffThisMachine: modelSendsDataOffThisMachine
-                )
-                    && BuddyToolAccessPolicy.isPermitted(
-                        toolNamed: toolName,
-                        access: buddyToolAccess,
-                        modelSendsDataOffThisMachine: modelSendsDataOffThisMachine
-                    )
-            },
-            refusalForCall: { toolName, toolInput in
-                BuddyToolAccessPolicy.appRefusalReason(toolName: toolName, toolInput: toolInput, access: buddyToolAccess)
-            },
-            // No per-buddy memory tools: an unattended run reads data nobody vetted, and what it
-            // writes would shape every later prompt.
-            additionalTools: []
-        )
-    }
-
     /// Starts one automation run as a background task. Returns the task id, or nil when the
     /// background-task limit is reached (the engine retries a scheduled run on a later tick).
     func startAutomationRun(
@@ -3455,26 +3603,39 @@ final class CompanionManager: ObservableObject {
         buddy: WispBuddy?,
         resolvedInstruction: String,
         isUnattended: Bool,
+        runID: UUID,
         onSucceeded: @escaping @MainActor (UUID, String) -> Void
     ) -> UUID? {
-        let modelProvider = automationModelProvider(for: buddy)
+        let settings = AutomationSettingsResolver.resolve(automation.settings, buddy: buddy)
+        guard settings.modelProblem == nil else { return nil }
+        // While Buddies are hidden the run is Wisp's: no character, no chat, no buddy notes.
+        let buddy = WispBuddiesPreference.isHiddenNow ? nil : buddy
+        let filesBuddyID = filesBuddyID(for: automation, settings: settings)
+        let modelProvider = automationModelProvider(for: settings)
+        let buddyWithUsableData = buddyWhoseDataTheRunMayUse(buddy, settings: settings)
         let runsOffThisMachine = modelProvider.deployment.sendsDataOffThisMachine
         guard BackgroundTaskLauncher.canStartAnotherTask(runsOffThisMachine: runsOffThisMachine) else { return nil }
 
         // The buddy's thread only grows when the automation's outputs say so.
-        let continuedBuddyID: UUID? = automation.outputs.contains(.buddyThreadMessage) ? buddy?.id : nil
+        let continuedBuddyID: UUID? = automation.outputs.contains(.buddyThreadMessage) ? buddyWithUsableData?.id : nil
         let buddyThreadStore = BuddyThreadStore.shared
 
         guard let runTaskID = BackgroundTaskLauncher.start(
             request: resolvedInstruction,
-            title: AgentTaskRecord.buddyRunTitlePrefix + (buddy?.name ?? automation.name),
+            title: buddy.map { AgentTaskRecord.buddyRunTitlePrefix + $0.name } ?? AgentTaskRecord.jobRunTitlePrefix + automation.name,
             modelProvider: modelProvider,
-            systemPrompt: automationSystemPrompt(for: buddy, continuesBuddyThread: continuedBuddyID != nil),
+            systemPrompt: automationSystemPrompt(for: buddy, continuesBuddyThread: continuedBuddyID != nil, filesBuddyID: filesBuddyID),
             conversationHistory: continuedBuddyID.map { buddyThreadStore.historyMessages(forBuddyWithID: $0) } ?? [],
-            toolkit: automationToolkit(
-                buddy: buddy,
+            toolkit: AutomationRunToolkit.toolkit(
+                buddy: buddyWithUsableData,
+                toolAccess: settings.toolAccess,
                 modelSendsDataOffThisMachine: runsOffThisMachine,
-                isUnattended: isUnattended
+                isUnattended: isUnattended,
+                approvalLevel: AutomationSettingsResolver.approvalLevel(of: automation),
+                holdingBroker: HoldingToolPermissionBroker(
+                    automationID: automation.id, runID: runID, hidesLocalDetails: runsOffThisMachine
+                ),
+                filesBuddyID: filesBuddyID
             ),
             onSucceeded: { finishedTaskID, answerText in
                 if let continuedBuddyID {
@@ -3514,25 +3675,35 @@ final class CompanionManager: ObservableObject {
         buddy: WispBuddy?,
         resolvedInstruction: String
     ) async throws -> String {
-        let modelProvider = automationModelProvider(for: buddy)
+        let settings = AutomationSettingsResolver.resolve(automation.settings, buddy: buddy)
+        let buddy = WispBuddiesPreference.isHiddenNow ? nil : buddy
+        let filesBuddyID = filesBuddyID(for: automation, settings: settings)
+        let modelProvider = automationModelProvider(for: settings)
         let runner = AgentTurnRunner(
             modelProvider: modelProvider,
             priority: .background,
-            toolkit: automationToolkit(
-                buddy: buddy,
+            toolkit: AutomationRunToolkit.toolkit(
+                buddy: buddyWhoseDataTheRunMayUse(buddy, settings: settings),
+                toolAccess: settings.toolAccess,
                 modelSendsDataOffThisMachine: modelProvider.deployment.sendsDataOffThisMachine,
-                isUnattended: true
+                isUnattended: true,
+                // A test run saves nothing, so it can't prepare anything either.
+                approvalLevel: .readOnly,
+                filesBuddyID: filesBuddyID
             ),
             speakConfirmation: { _ in }
         )
         let outcome = try await runner.run(
             userText: resolvedInstruction,
             images: [],
-            systemPrompt: automationSystemPrompt(for: buddy, continuesBuddyThread: false),
+            systemPrompt: automationSystemPrompt(for: buddy, continuesBuddyThread: false, filesBuddyID: filesBuddyID),
             conversationHistory: [],
             onNarration: { _ in },
             onStep: { _ in }
         )
+        if outcome.endedOnGarbledToolCall {
+            throw AgentTurnRunner.GarbledToolCallError(errorDescription: outcome.terminalText)
+        }
         return outcome.terminalText
     }
 
@@ -3657,7 +3828,10 @@ final class CompanionManager: ObservableObject {
         historyStore.onConversationHistoryCleared = { [weak self] in
             self?.conversationTranscript.removeAll()
         }
+        // Turns from before the last "New chat" stay out, or a relaunch would undo it.
+        let boundaries = ConversationBoundaryStore.shared.boundaries
         let resumableTurns = historyStore.turnsWorthResumingOnLaunch()
+            .filter { !boundaries.hasStart(after: $0.startedAt) }
         guard !resumableTurns.isEmpty else { return }
         conversationTranscript = ConversationTranscript(restoringTurns: resumableTurns)
         print("🧠 Conversation history: resumed \(resumableTurns.count) recent exchanges")
@@ -4060,6 +4234,30 @@ extension CompanionManager {
             if hasReply || resolvedGlanceCard != nil { return .preview }
             // Work the user started earlier is still going in the background.
             return AgentTaskRegistry.shared.backgroundRunningCount > 0 ? .processing : .idle
+        }
+    }
+
+    /// Drafts a reply into the focused reply box (⌃⌥D / menu bar). The island shows thinking
+    /// while the model works, then a success or error moment.
+    func draftReplyInFocusedBox() {
+        guard !DoubleTap.shared.isDrafting else { return }
+        flashIsland(.thinking, for: 70)
+        DoubleTap.shared.start { [weak self] result in
+            switch result {
+            case .pasted:
+                self?.flashIsland(.success)
+            case .notAMessage:
+                self?.flashIsland(.error)
+                print("✍️ Draft reply: the focused field isn't an email or message reply box")
+            case .stopped:
+                self?.flashIsland(.idle, for: 0.1)
+            case .targetChanged(let replyText):
+                self?.flashIsland(.idle, for: 0.1)
+                DoubleTap.shared.offerToCopy(replyText)
+            case .failed(let message):
+                self?.flashIsland(.error)
+                print("✍️ Draft reply failed: \(message)")
+            }
         }
     }
 

@@ -719,6 +719,8 @@ struct AgentTaskRecord: Sendable, Identifiable, Codable {
     static let dictationTitlePrefix = "Dictation → "
     /// A buddy's run, listed by the buddy's name rather than its whole job.
     static let buddyRunTitlePrefix = "Buddy · "
+    /// A job Wisp ran as itself, listed by the job's name.
+    static let jobRunTitlePrefix = "Job · "
 
     /// Whether this record is the user's own question (spoken or typed), as
     /// opposed to a routine run, skill run or dictation, whose title is a label.
@@ -727,5 +729,6 @@ struct AgentTaskRecord: Sendable, Identifiable, Codable {
             && !title.hasPrefix(Self.skillRunTitlePrefix)
             && !title.hasPrefix(Self.dictationTitlePrefix)
             && !title.hasPrefix(Self.buddyRunTitlePrefix)
+            && !title.hasPrefix(Self.jobRunTitlePrefix)
     }
 }

@@ -107,8 +107,11 @@ final class MenuBarMenuController: NSObject, NSMenuDelegate {
         }
 
         menu.addItem(actionItem(title: "Ask Wisp…", action: #selector(askWisp)))
-        menu.addItem(actionItem(title: "New Automation…", action: #selector(newAutomation)))
+        menu.addItem(actionItem(title: "New Job…", action: #selector(newAutomation)))
         menu.addItem(actionItem(title: "Ask About a Part…", action: #selector(askAboutPart)))
+        menu.addItem(actionItem(title: "Proofread Selection", action: #selector(proofreadSelection)))
+        menu.addItem(actionItem(title: "Summarize This Window", action: #selector(summarizeWindow)))
+        menu.addItem(actionItem(title: "Draft Reply in Focused Box", action: #selector(draftReply)))
         let saveWorkedSolutionItem = actionItem(title: "Save Worked Solution…", action: #selector(saveWorkedSolution))
         // Only a drawing with a handwritten note or a circle is a worked solution.
         saveWorkedSolutionItem.isEnabled = companionManager.canSaveWorkedSolution
@@ -119,9 +122,13 @@ final class MenuBarMenuController: NSObject, NSMenuDelegate {
             action: #selector(openStudy)
         ))
         menu.addItem(actionItem(title: "Chat", action: #selector(openChat)))
-        // Buddies are first-class. Brain has no page while Advanced features are off (the
-        // router would land the click on Settings), so its items wait until then.
-        menu.addItem(actionItem(title: "Buddies", action: #selector(openBuddies)))
+        if WispBuddiesPreference.isHiddenNow {
+            menu.addItem(actionItem(title: "Jobs", action: #selector(openJobs)))
+        } else {
+            menu.addItem(actionItem(title: "Buddies", action: #selector(openBuddies)))
+        }
+        // Brain has no page while Advanced features are off (the router would land the click on
+        // Settings), so its items wait until then.
         if WispAdvancedFeaturesPreference.isEnabledNow {
             menu.addItem(actionItem(title: "Brain", action: #selector(openBrain)))
             menu.addItem(actionItem(title: "Add to Brain…", action: #selector(addToBrain)))
@@ -193,6 +200,18 @@ final class MenuBarMenuController: NSObject, NSMenuDelegate {
         companionManager.beginAskAboutRegion()
     }
 
+    @objc private func draftReply() {
+        companionManager.draftReplyInFocusedBox()
+    }
+
+    @objc private func summarizeWindow() {
+        Summarize.shared.start()
+    }
+
+    @objc private func proofreadSelection() {
+        Proofread.shared.run()
+    }
+
     @objc private func saveWorkedSolution() {
         companionManager.saveWorkedSolution()
     }
@@ -202,7 +221,8 @@ final class MenuBarMenuController: NSObject, NSMenuDelegate {
     }
 
     @objc private func openToday() {
-        // The messenger is the front door; Today is one click away in its sidebar.
+        // The messenger is the front door; Today is one click away in its sidebar. With Buddies
+        // hidden the router lands this on Today.
         WispWindowNavigator.open(.buddies)
     }
 
@@ -216,6 +236,10 @@ final class MenuBarMenuController: NSObject, NSMenuDelegate {
 
     @objc private func openBuddies() {
         WispWindowNavigator.open(.buddies)
+    }
+
+    @objc private func openJobs() {
+        WispWindowNavigator.open(.automations)
     }
 
     @objc private func openBrain() {

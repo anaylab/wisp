@@ -2,7 +2,7 @@
 //  BuddyViews.swift
 //  leanring-buddy
 //
-//  The buddies' pages in the notch chat (`NotchWorkspaceView`): a buddy's
+//  Drawn for the notch chat, which is gone (the schedule editor is still used): a buddy's
 //  thread (its job, then each run with a status chip, time taken and
 //  collapsible progress), the new-buddy form, and the schedule editor both use.
 //  All drawn on the notch's dark surface.
@@ -471,7 +471,7 @@ struct BuddyToolAccessEditor: View {
         return BuddyToolGroup.allCases.filter { group in
             // Asking other buddies is a run-only tool, not in the registry: it
             // exists whenever there is more than this one buddy.
-            if group == .delegation { return buddyStore.buddies.count > 1 }
+            if group == .delegation { return buddyStore.shownBuddies.count > 1 }
             return registeredToolNames.contains { BuddyToolGroup.group(forToolNamed: $0) == group }
         }
     }
@@ -497,7 +497,7 @@ struct BuddyToolAccessEditor: View {
             }
             .buttonStyle(.plain)
             .pointerCursor()
-            .nativeTooltip("Choose what this buddy is allowed to use")
+            .nativeTooltip("Choose what it's allowed to use")
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 7) {

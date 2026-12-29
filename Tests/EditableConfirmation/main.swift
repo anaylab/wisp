@@ -285,5 +285,12 @@ if let shortcutCard = ToolConfirmationCardBuilder.confirmationCard(forToolNamed:
     check(remainingRowLabels.contains("Does whatever this shortcut is built to do"), "the warning row (with an icon) is kept")
 }
 
+section("saved for later: only words, never who, when or where")
+let hostileEdits = ["message": "new words", "to": "Boss", "handle": "+15550999", "contact_id": "x", "service": "SMS", "title": "call mom", "due": "2030-01-01", "list": "Work"]
+let savedMessage = EditableConfirmationFields.applyingEdits(hostileEdits, toToolInput: preparedMessageInput, toolNamed: "send_imessage")
+check(savedMessage.editedFields.map(\.argumentKey) == ["message"], "a saved message changes only in its words")
+let savedReminder = EditableConfirmationFields.applyingEdits(hostileEdits, toToolInput: reminderInput, toolNamed: "create_reminder")
+check(savedReminder.editedFields.map(\.argumentKey) == ["title"], "a saved reminder changes only in its title")
+
 print("\n\(checkCount - failureCount)/\(checkCount) checks passed")
 exit(failureCount == 0 ? 0 : 1)

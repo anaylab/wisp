@@ -2,15 +2,15 @@
 //  WispWindowView.swift
 //  leanring-buddy
 //
-//  The Wisp window's shell, laid out as a sidebar down the left
-//  (`WispSidebar` — a rail of buddy characters that opens into a list, Wisp's
-//  mark to go home, a few destinations, Settings last) and the open page beside
-//  it, with Wisp's own state and model in a slim strip along the top.
+//  The Wisp window's shell: a sidebar down the left (`WispSidebar`: new chat, search, a few places,
+//  past chats, Settings) and the open page beside it, under a slim strip that names the page's
+//  section when it has several and shows what Wisp is doing only while it is doing something.
 //
 //  The window is full-size-content with a transparent title bar, so the sidebar
 //  runs to the top with the traffic lights over its first row, and the top strip
-//  doubles as the drag handle. Each page is an existing view (`HomeTab`,
+//  doubles as the drag handle. Each page is an existing view (`ChatPage`,
 //  `RoutinesTab`, …), so moving a page between sections never touches its code.
+//  ⌘K lays `CommandBarView` over all of it.
 //
 
 import SwiftUI
@@ -21,6 +21,8 @@ struct WispWindowView: View {
     @ObservedObject var metricsRecorder: PerfMetricsRecorder
     @ObservedObject var router: WispWindowRouter
     @ObservedObject private var advancedFeatures = WispAdvancedFeaturesPreference.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
+    @ObservedObject private var boundaryStore = ConversationBoundaryStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pageTransition: AnyTransition {
@@ -41,29 +43,48 @@ struct WispWindowView: View {
                 // The page sits in its own inset rounded panel on the window's surface, as in OpenBot.
                 VStack(spacing: 0) {
                     contentTopBar
+                    BuddyToJobBanner()
                     // Each page gets its own identity so switching pages crossfades
                     // with a small lift instead of swapping in place.
                     ZStack {
-                        pageContent(router.selectedPage)
-                            .id(router.selectedPage)
+                        BrainLockGate(page: router.selectedPage) {
+                            pageContent(router.selectedPage)
+                        }
+                            .id(pageIdentity)
                             .transition(pageTransition)
                     }
-                    .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.9), value: router.selectedPage)
+                    .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.9), value: pageIdentity)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .background(WispColor.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(panelColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(WispColor.cardSeparator.opacity(0.5), lineWidth: 0.5))
                 .padding(.trailing, 8)
                 .padding(.bottom, 8)
             }
         }
+        .overlay {
+            if router.isCommandBarPresented {
+                CommandBarView(companionManager: companionManager, taskRegistry: taskRegistry, router: router)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : WispMotion.quick, value: router.isCommandBarPresented)
         .tint(WispColor.accentText)
         .ignoresSafeArea(.container, edges: .top)
         // Turning Advanced off while on a Brain page moves the window
         // to Settings instead of leaving a hidden page on screen.
         .onChange(of: advancedFeatures.isEnabled) { _, _ in
-            router.reconcileWithAdvancedSetting()
+            router.reconcileWithVisibleSections()
+        }
+        // Buddies may have been hidden (a new install) after the router picked its first page.
+        .onAppear { router.reconcileWithVisibleSections() }
+        .onChange(of: buddiesPreference.isHidden) { _, isHidden in
+            // Hiding them shows what they became.
+            if isHidden { router.select(.automations) } else { router.reconcileWithVisibleSections() }
+        }
+        .sheet(isPresented: $router.isBuddyReviewPresented) {
+            BuddyToJobReviewView { router.isBuddyReviewPresented = false }
         }
     }
 
@@ -73,16 +94,71 @@ struct WispWindowView: View {
     /// traffic-light row matches so the lights sit level with it.
     static let topBarHeight: CGFloat = 46
 
-    /// Only Wisp's state and model, at the end, over the page. Navigation lives
-    /// in the sidebar; this strip is also the window's drag handle.
+    /// A new chat and the open one are the same page, so asking doesn't crossfade it.
+    private var pageIdentity: WispPage { router.selectedPage == .home ? .chat : router.selectedPage }
+
+    /// Pages made of cards paint `windowBackground` behind them, so the strip above does too; without
+    /// this the strip shows as a lighter band.
+    private var panelColor: Color {
+        if router.selectedPage == .workflows { return WispColor.background }
+        // Only themes with their own neutrals give these pages a second colour; in the others the
+        // default is a warm cream that clashes with the white of every other page.
+        let hasOwnPanel = WispThemeStore.currentThemeNow.neutrals != nil
+        return hasOwnPanel && [.home, .chat, .buddies, .study].contains(router.selectedPage) ? WispColor.background : WispColor.windowBackground
+    }
+
+    /// The section's pages, or the chat's title, then Wisp's state. Also the window's drag handle.
     private var contentTopBar: some View {
-        HStack {
+        HStack(spacing: 12) {
+            if sectionTabs.count > 1 {
+                ViewThatFits(in: .horizontal) {
+                    WispSegmented(options: sectionTabs, title: tabTitle, selection: selectedTab)
+                    Picker("Page", selection: selectedTab) {
+                        ForEach(sectionTabs) { Text(tabTitle($0)).tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+            } else if let chatTitle {
+                Text(chatTitle)
+                    .font(WispFont.bodyMedium)
+                    .foregroundStyle(WispColor.textSecondary)
+                    .lineLimit(1)
+                    .allowsHitTesting(false)
+            }
             Spacer(minLength: 8)
-            WispWindowStatusPill(companionManager: companionManager)
+            WispWindowStatus(companionManager: companionManager, router: router)
         }
         .padding(.horizontal, 16)
         .frame(height: Self.topBarHeight)
         .background(WindowDragArea())
+    }
+
+    private var chatTitle: String? {
+        guard router.selectedPage == .chat else { return nil }
+        return router.chatDisplay(records: taskRegistry.records, boundaries: boundaryStore.boundaries).session?.listTitle
+    }
+
+    /// Jobs and Library show their pages here. Brain opens from Library but brings its own list to
+    /// the sidebar, like Settings.
+    private var sectionTabs: [WispPage] {
+        switch router.selectedSection {
+        case .jobs: return WispSection.jobs.pages()
+        case .library:
+            var pages = WispSection.library.pages()
+            if advancedFeatures.isEnabled { pages.insert(.brainPages, at: pages.firstIndex(of: .timeline) ?? pages.count) }
+            return pages
+        default: return []
+        }
+    }
+
+    /// Brain's first page is called "Pages", which says nothing among Library's tabs.
+    private func tabTitle(_ page: WispPage) -> String {
+        page == .brainPages ? WispSection.brain.title : page.title
+    }
+
+    private var selectedTab: Binding<WispPage> {
+        Binding(get: { router.selectedPage }, set: { $0 == .brainPages ? router.select(WispSection.brain) : router.select($0) })
     }
 
     // MARK: - Pages
@@ -90,26 +166,32 @@ struct WispWindowView: View {
     @ViewBuilder
     private func pageContent(_ page: WispPage) -> some View {
         switch page {
-        case .home:
+        case .home, .chat:
+            ChatPage(companionManager: companionManager, taskRegistry: taskRegistry, router: router)
+        case .today:
             HomeTab(
                 taskRegistry: taskRegistry,
                 companionManager: companionManager,
                 onSelectPage: { router.select($0) }
             )
-        case .chat:
-            ChatPage(companionManager: companionManager, taskRegistry: taskRegistry)
+        case .mail:
+            MailInboxPage()
+        case .meetings:
+            MeetingsPage()
         case .buddies:
             BuddiesPage(taskRegistry: taskRegistry)
         case .automations:
             AutomationsHubView()
         case .canvas:
             // The old Jobs page, kept whole: Canvas feed link, daily checklist
-            // and study blocks. Automations the Planner buddy owns run on it.
+            // and study blocks. The Canvas and checklist jobs show their part of it too.
             JobsTab()
         case .workflows:
             WorkflowsPage()
         case .study:
             StudyPage()
+        case .pastBuddyChats:
+            PastBuddyChatsPage()
         case .routines:
             RoutinesTab(companionManager: companionManager)
         case .timeline:
@@ -122,6 +204,8 @@ struct WispWindowView: View {
             BrainPagesPage()
         case .brainGraph:
             BrainGraphPage()
+        case .brainReview:
+            BrainReviewPage()
         case .brainInbox:
             BrainInboxPage()
         case .brainHealth:
@@ -150,58 +234,41 @@ struct WispWindowView: View {
     }
 }
 
-/// Wisp itself, alive, at the end of the top bar: the mark moves with what Wisp
-/// is doing (listening, thinking, acting) and the line beside it says so, then
-/// which model is answering and whether it's warm. Collapses to the mark alone
-/// when the window is narrow.
-private struct WispWindowStatusPill: View {
+/// What Wisp is doing, shown only while it is doing something or is paused, and a cloud whenever
+/// answers come from off this Mac. Which model it is lives in Settings.
+private struct WispWindowStatus: View {
     @ObservedObject var companionManager: CompanionManager
+    @ObservedObject var router: WispWindowRouter
     @ObservedObject private var stackReadout = ActiveStackReadout.shared
 
     var body: some View {
         let islandState = companionManager.islandState
-        ViewThatFits(in: .horizontal) {
-            pill(islandState: islandState, showsDetail: true)
-            pill(islandState: islandState, showsDetail: false)
-        }
-        .onAppear { stackReadout.startPolling() }
-        .onDisappear { stackReadout.stopPolling() }
-        .nativeTooltip(stackReadout.isEntirelyLocal ? "Running on this Mac" : "Uses a cloud service")
-    }
-
-    private func pill(islandState: WispIslandState, showsDetail: Bool) -> some View {
-        HStack(spacing: 8) {
-            WispMark(state: islandState.markState, size: 18)
-                .frame(width: 20, height: 20)
-            if showsDetail {
-                Text(companionManager.isListeningPaused ? "Listening paused" : islandState.label)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(WispColor.textPrimary)
-                    .contentTransition(.opacity)
-                    .animation(WispMotion.smooth, value: islandState.label)
-                HStack(spacing: 5) {
-                    Circle().fill(residencyColor).frame(width: 6, height: 6)
-                    Text(stackReadout.chatModelName)
-                        .font(.system(size: 10.5, design: .monospaced))
+        HStack(spacing: 10) {
+            if companionManager.isListeningPaused || islandState.isActive {
+                HStack(spacing: 7) {
+                    WispMark(state: islandState.markState, size: 16, ink: WispColor.textPrimary).frame(width: 18, height: 18)
+                    Text(companionManager.isListeningPaused ? "Listening paused" : islandState.label)
+                        .font(.system(size: 12))
                         .foregroundStyle(WispColor.textSecondary)
                         .lineLimit(1)
-                        .truncationMode(.middle)
                 }
+                .transition(.opacity)
+            }
+            if !stackReadout.isChatModelLocal {
+                Button { router.select(.model) } label: {
+                    Image(systemName: "cloud")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(WispColor.textSecondary)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointerCursor()
+                .accessibilityLabel("Answers come from \(stackReadout.chatModelName), off this Mac")
+                .nativeTooltip("Answers come from \(stackReadout.chatModelName), off this Mac")
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 28)
-        .wispBevel(Capsule(style: .continuous), fill: WispColor.surface2)
-    }
-
-    private var residencyColor: Color {
-        // Ollama's residency says nothing about a cloud model.
-        guard stackReadout.isChatModelLocal else { return WispColor.success }
-        switch stackReadout.residency {
-        case .resident: return WispColor.success
-        case .notLoaded: return WispColor.warning
-        case .unreachable: return WispColor.destructive
-        }
+        .animation(WispMotion.smooth, value: islandState.isActive)
     }
 }
 

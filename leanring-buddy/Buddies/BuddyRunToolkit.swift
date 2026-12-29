@@ -18,6 +18,8 @@ enum BuddyRunToolPolicy {
         BrainToolNames.readBrainPage,
         BrainToolNames.addToBrain,
         BrainToolNames.ingestIntoBrain,
+        BrainToolNames.recall,
+        BrainToolNames.forgetFromBrain,
         "remember",
         "forget",
     ]
@@ -73,13 +75,18 @@ enum BuddyRunToolkitBuilder {
                 rememberTool(forBuddyWithID: buddyID, memoryStore: memoryStore),
                 forgetTool(forBuddyWithID: buddyID, memoryStore: memoryStore),
             ]
-            + (BuddyFileLibrary.shared.attachments(ofBuddyWithID: buddyID).isEmpty ? [] : [readMyFileTool(forBuddyWithID: buddyID)])
+            + fileTools(forBuddyWithID: buddyID)
             + (askBuddyTool.map { [$0] } ?? [])
             + teamTools
         )
     }
 
     static let readMyFileToolName = "read_my_file"
+
+    /// The tool that opens this buddy's files; none when it has no files.
+    static func fileTools(forBuddyWithID buddyID: UUID) -> [AgentRunTool] {
+        BuddyFileLibrary.shared.attachments(ofBuddyWithID: buddyID).isEmpty ? [] : [readMyFileTool(forBuddyWithID: buddyID)]
+    }
 
     /// Opens one of the files the user gave this buddy. Read-only and limited to
     /// this buddy's own library, so it needs no confirmation.

@@ -92,8 +92,9 @@ enum AutomationMigrationRunner {
             }
         }
 
-        // Only a buddy job whose automation still exists is owned by it. `migratedOrigins` also
-        // remembers automations the user deleted; those buddies go back to the old scheduler.
+        // Only a buddy job whose automation still exists is owned by it. Deleting that automation
+        // turns the buddy's repeat off (`AutomationEngine.delete`), so a buddy that is repeating
+        // without one was given its schedule by the user, and the old scheduler runs it.
         let originsInStoreNow = Set(automationStore.automations.compactMap(\.legacyOrigin))
         var buddyIDsOwnedByAutomations: Set<UUID> = []
         for case .buddyJob(let buddyID) in originsInStoreNow {

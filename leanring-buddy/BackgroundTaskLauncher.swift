@@ -113,6 +113,9 @@ enum BackgroundTaskLauncher {
                     isBackgroundRun: true,
                     buddyID: usageBuddyID
                 )
+                if outcome.endedOnGarbledToolCall {
+                    throw AgentTurnRunner.GarbledToolCallError(errorDescription: outcome.terminalText)
+                }
                 AgentTaskRegistry.shared.finishTask(
                     taskID,
                     status: .succeeded,

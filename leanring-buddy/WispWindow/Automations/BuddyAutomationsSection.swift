@@ -2,9 +2,9 @@
 //  BuddyAutomationsSection.swift
 //  leanring-buddy
 //
-//  The buddy inspector's Automation tab: what this buddy does on its own, each with a pause
+//  The buddy inspector's Jobs tab: what this buddy does on its own, each with a pause
 //  switch and Run now, and a menu to give it a new job. Editing and history live on the
-//  Automations page; a row here opens the page at that automation.
+//  Jobs page; a row here opens the page at that automation.
 //
 
 import SwiftUI
@@ -24,7 +24,7 @@ struct BuddyAutomationsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Automations")
+                Text("Jobs")
                     .font(WispFont.headline)
                     .foregroundStyle(WispColor.textPrimary)
                 Spacer(minLength: 0)

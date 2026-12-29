@@ -69,7 +69,7 @@ struct RoutinesTab: View {
             }
             .buttonStyle(WispPillButtonStyle(isProminent: false))
             .pointerCursor()
-            .nativeTooltip("Add routines (and buddies) someone shared as a .wisp file")
+            .nativeTooltip("Add routines (and \(WispBuddiesPreference.isHiddenNow ? "jobs" : "buddies")) someone shared as a .wisp file")
 
             ScrollView {
                 VStack(spacing: 2) {
@@ -128,7 +128,7 @@ struct RoutinesTab: View {
             parts.append(hiddenAppCount > 0 ? "\(shownAppNames) +\(hiddenAppCount)" : shownAppNames)
         }
         if routine.isPinnedInNotch {
-            parts.append("In the notch")
+            parts.append("Always suggested")
         }
         return parts.isEmpty ? "Run from the dashboard" : parts.joined(separator: " · ")
     }
@@ -290,7 +290,7 @@ struct RoutinesTab: View {
     /// Under the instruction: what it is sent with, and which blanks it asks for.
     private func instructionHint(for instruction: String) -> String {
         let parameters = RoutineParameters.parameters(in: instruction)
-        var hint = "Sent with a screenshot, like a typed question."
+        var hint = "Wisp can look at your screen, like with a typed question."
         if !parameters.isEmpty {
             hint += " Asks for \(RoutineParameters.summary(of: parameters)) each time it runs."
         } else {
@@ -336,10 +336,10 @@ struct RoutinesTab: View {
                 if let pinnedBinding = editedRoutineBinding(\.isPinnedInNotch) {
                     Toggle(isOn: pinnedBinding) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Always show in the notch")
+                            Text("Always suggest it")
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(DS.Colors.textPrimary)
-                            Text("Otherwise only in the apps below.")
+                            Text("Otherwise only when you ran it in the last two weeks.")
                                 .font(.system(size: 11))
                                 .foregroundStyle(DS.Colors.textSecondary)
                         }

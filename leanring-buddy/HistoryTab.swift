@@ -292,8 +292,8 @@ struct HistoryTab: View {
                 VStack(alignment: .leading, spacing: 14) {
                     detailHeader(selectedRecord)
                     detailActions(selectedRecord)
-                    if let answerText = selectedRecord.finalText,
-                       !answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let answerText = selectedRecord.displayedAnswer
+                    if !answerText.isEmpty {
                         DashboardCard(title: answerCardTitle(for: selectedRecord)) {
                             Text(answerText)
                                 .font(.system(size: 13))
@@ -360,7 +360,7 @@ struct HistoryTab: View {
 
     @ViewBuilder
     private func detailActions(_ record: AgentTaskRecord) -> some View {
-        let answerText = (record.finalText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let answerText = record.displayedAnswer
         HStack(spacing: 8) {
             if !record.status.isTerminal {
                 Button {
@@ -498,6 +498,7 @@ struct HistoryTab: View {
         if record.title.hasPrefix(AgentTaskRecord.skillRunTitlePrefix) { return "sparkles" }
         if record.title.hasPrefix(AgentTaskRecord.dictationTitlePrefix) { return "text.cursor" }
         if record.title.hasPrefix(AgentTaskRecord.buddyRunTitlePrefix) { return "cloud" }
+        if record.title.hasPrefix(AgentTaskRecord.jobRunTitlePrefix) { return "bolt" }
         if record.steps.contains(where: { $0.kindLabel.localizedCaseInsensitiveContains("browser") }) { return "globe" }
         if record.kind == .background { return "clock.arrow.2.circlepath" }
         return "bubble.left"

@@ -18,9 +18,11 @@ struct GeneralSettingsPage: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject private var islandStylePreference = NotchIslandStylePreference.shared
     @ObservedObject private var voiceOutputPreference = VoiceOutputPreference.shared
+    @ObservedObject private var replyPanelPreference = ReplyPanelPreference.shared
     @ObservedObject private var soundPreference = WispSoundPreference.shared
     @ObservedObject private var cursorAppearance = CursorAppearanceStore.shared
     @ObservedObject private var advancedFeatures = WispAdvancedFeaturesPreference.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
 
     var body: some View {
         ScrollView {
@@ -48,12 +50,31 @@ struct GeneralSettingsPage: View {
         DashboardCard(title: "Advanced") {
             SettingRow(
                 title: "Advanced features",
-                detail: "Shows Brain, and buddy delegation, per-buddy models and sharing."
+                detail: buddiesPreference.isHidden
+                    ? "Shows Brain in Library."
+                    : "Shows Brain, and buddy delegation, per-buddy models and sharing."
             ) {
                 Toggle("Advanced features", isOn: $advancedFeatures.isEnabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .pointerCursor()
+            }
+            Divider()
+            SettingRow(
+                title: "Buddies",
+                detail: buddiesPreference.isHidden
+                    ? "Brings back the Buddies page and faces. Your jobs stay as they are."
+                    : "Turning this off shows what changes before anything does."
+            ) {
+                Toggle("Buddies", isOn: Binding(
+                    get: { !buddiesPreference.isHidden },
+                    set: { isOn in
+                        if isOn { buddiesPreference.setHidden(false) } else { WispWindowRouter.shared.isBuddyReviewPresented = true }
+                    }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .pointerCursor()
             }
         }
     }
@@ -113,9 +134,19 @@ struct GeneralSettingsPage: View {
             VStack(alignment: .leading, spacing: 12) {
                 SettingRow(
                     title: "Speak replies",
-                    detail: "Wisp says a short line out loud when it helps. Off: answers appear only in the notch."
+                    detail: "Wisp says a short line out loud when it helps. Off: answers appear only on screen."
                 ) {
                     Toggle("Speak replies", isOn: $voiceOutputPreference.isReplySpeechEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .pointerCursor()
+                }
+                Divider()
+                SettingRow(
+                    title: "Answers in a side panel",
+                    detail: "Replies open as a card at the right edge of the screen. Off: they drop from the notch."
+                ) {
+                    Toggle("Answers in a side panel", isOn: $replyPanelPreference.isEnabled)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .pointerCursor()

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.png">
-    <img src="docs/assets/readme/hero-light.png" alt="Wisp for Mac. The busywork, handled. Wisp lives in your Mac's notch: hold Control and Option and say it, and it drafts the email, runs the browser errand and keeps a team of buddies working on a schedule." width="100%">
+    <img src="docs/assets/readme/hero-light.png" alt="Wisp for Mac. The busywork, handled. Wisp lives in your Mac's notch: hold Control and Option and say it, and it drafts the email, runs the browser errand and does the jobs you gave it on a schedule." width="100%">
   </picture>
 </p>
 
@@ -9,12 +9,12 @@
   <a href="https://anaylab.github.io/wisp/"><img alt="See it move: anaylab.github.io/wisp" src="https://img.shields.io/badge/see_it_move-anaylab.github.io%2Fwisp-5E5CE6?style=for-the-badge"></a>
   <a href="#get-wisp"><img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-1D1D1F?style=for-the-badge&logo=apple&logoColor=white"></a>
   <a href="#privacy"><img alt="Runs on-device" src="https://img.shields.io/badge/runs-on--device-A35BF0?style=for-the-badge"></a>
-  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-F2668B?style=for-the-badge"></a>
+  <a href="LICENSE"><img alt="AGPL-3.0 License" src="https://img.shields.io/badge/license-AGPL--3.0-F2668B?style=for-the-badge"></a>
 </p>
 
 <p align="center">
   <a href="#a-day-with-wisp"><b>A day</b></a> &nbsp;·&nbsp;
-  <a href="#a-team-that-works-without-you"><b>Buddies</b></a> &nbsp;·&nbsp;
+  <a href="#jobs-that-run-without-you"><b>Jobs</b></a> &nbsp;·&nbsp;
   <a href="#everything-it-does"><b>Features</b></a> &nbsp;·&nbsp;
   <a href="#privacy"><b>Privacy</b></a> &nbsp;·&nbsp;
   <a href="#get-wisp"><b>Get Wisp</b></a> &nbsp;·&nbsp;
@@ -31,34 +31,26 @@
   </picture>
 </p>
 
-<p align="center">
-  <img src="docs/assets/motion/handoff.webp" alt="The Briefer's morning brief, handed to the Writer, who turns it into a plan" width="100%">
-  <br><sub><b>9:00 AM.</b> The Briefer reads your calendar and hands its brief to the Writer, who turns it into a plan. Nobody asked.</sub>
-</p>
-
-<br>
-
 <table>
 <tr>
-<td width="56%"><img src="docs/assets/motion/today.webp" alt="Wisp's Today page: the checklist, buddies, what runs next and what's coming up"></td>
-<td width="44%" valign="middle">
+<td width="50%" valign="top">
 
 <sub><b>7:30 AM</b></sub>
 ### Your day, already planned
-Canvas deadlines and calendar events become one checklist in Reminders before you're up. **Today** shows it beside what your buddies are doing and what's coming next.
+Canvas deadlines and calendar events become one checklist in Reminders before you're up. **Today** shows it with how many days in a row you've finished it.
 
 </td>
-</tr>
-<tr>
-<td width="44%" valign="middle">
+<td width="50%" valign="top">
 
 <sub><b>9:05 AM</b></sub>
 ### Say it once
-*"Every weekday at 8, tell me what's due."* It becomes an automation card you can check before saving, and it says plainly when something would leave your Mac.
+*"Every weekday at 8, tell me what's due."* It becomes a job card you can check before saving, and it says plainly when something would leave your Mac.
 
 </td>
-<td width="56%"><img src="docs/assets/motion/automate.webp" alt="Typing an automation and the draft card it becomes"></td>
 </tr>
+</table>
+
+<table>
 <tr>
 <td width="56%"><img src="docs/assets/motion/email.webp" alt="An editable email draft with Send and Discard"></td>
 <td width="44%" valign="middle">
@@ -132,30 +124,23 @@ Anything that sends, deletes, pays, posts or runs a command shows a card first, 
 
 <br>
 
-<a id="a-team-that-works-without-you"></a>
+<a id="jobs-that-run-without-you"></a>
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/team-dark.png">
-    <img src="docs/assets/readme/team-light.png" alt="While you're away: a team that works without you. Each buddy owns one job, with its own chat, memory, model and tools." width="100%">
+    <img src="docs/assets/readme/team-light.png" alt="While you're away: jobs that run without you. Say it once and Wisp does it on a schedule, or when something happens. Anything it wants to send waits for your OK." width="100%">
   </picture>
 </p>
 
-<table>
-<tr>
-<td width="50%"><img src="docs/assets/screenshots/buddy-handoff.png" alt="The Briefer's morning brief, its daily 9:00 schedule, and its answer set to go to the Writer"></td>
-<td width="50%"><img src="docs/assets/screenshots/buddy-writer.png" alt="The Writer's chat: the brief from the Briefer, then a plan for the lab report"></td>
-</tr>
-</table>
-
 | | |
 |---|---|
-| **Hand off the answer** | When a buddy's job finishes, its answer goes to the buddies you chose. A buddy with several inputs waits for all of them, and a link that would leave your Mac asks first. |
-| **Ask the team** | List teammates, ask up to four at once, split work into side threads, or draft a new buddy, always with your OK and never with more access than its own. |
-| **Threads side by side** | Each chat runs on its own, with up to two side threads beside the main one. A message sent mid-job can wait or steer the work in progress. |
-| **Backup models** | If a model hits a limit or goes down before answering, a backup takes over. A cloud backup counts as leaving your Mac from the start. |
-| **A session of its own** | Run a buddy on your Claude subscription with a kept Claude Code session per conversation, started fresh when it gets close to full. |
-| **Tidies its own notes** | Every 20 messages a buddy reviews what it remembered and fixes it. Notes you wrote are never touched. |
-| **Automations** | Trigger → source → action → output → notify, set up by saying it, a template, or an answer from History. Scheduled runs only get tools that never prompt. |
+| **Set up by saying it** | Say what you want and when, pick a ready-made job like Morning brief or Weekly review, or save an answer from History as a job. Every one opens as a card you can edit first. |
+| **On time, or on cue** | Run a job on a schedule, before a meeting, when Canvas posts something new, when a file lands in a folder, when words appear on your screen, or only when you press **Run**. |
+| **Only reads, unless you say so** | A job that runs on its own can only read. Set it to **Ask me** and it can also prepare a text or a reminder. |
+| **Approvals that wait** | What it prepared waits for you for up to a day. Change the wording, allow it, or say no and why. Nothing is sent until you click. |
+| **Keeps its place** | Each job has its own notes, written by you, and sees its last answer, so it can tell you what changed. |
+| **Try it first** | A test run shows what a job would do and writes nothing. A job that fails three times in a row pauses until you look at it. |
+| **Private by default** | Jobs run on your local model. If one would send your calendar, files or screen text to a cloud model, it asks you first. |
 
 <br>
 
@@ -201,26 +186,25 @@ Anything that sends, deletes, pays, posts or runs a command shows a card first, 
 - A daily checklist in Reminders
 - Study blocks, written only after OK
 - Study mode that holds back distractions
-- Automations on a schedule or an event
 
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
 
-**Team**
-- Buddies with their own job and memory
-- Hand-offs between buddies
-- Group chats with `@name` routing
+**Jobs**
+- Set up by saying it, or ready-made
+- On a schedule, an event or a click
+- Texts and reminders that wait for your OK
+- Test runs that write nothing
 - Workflows drawn on a canvas
-- Backup models
 
 </td>
 <td width="33%" valign="top">
 
 **Remember**
 - A private brain, Obsidian-compatible
-- Buddy memory that tidies itself
+- Notes for each job, written by you
 - Learned shortcuts, replayed with no model
 - A usage log of counts, never content
 
@@ -333,7 +317,7 @@ Images are never written to disk in conversation history. Weather and places car
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/get-dark.png">
-    <img src="docs/assets/readme/get-light.png" alt="Get Wisp: up and running in a few minutes. One command installs it, or drag it in from a .dmg. Free and MIT licensed." width="100%">
+    <img src="docs/assets/readme/get-light.png" alt="Get Wisp: up and running in a few minutes. One command installs it, or drag it in from a .dmg. Free and AGPL-3.0 licensed." width="100%">
   </picture>
 </p>
 
@@ -358,7 +342,7 @@ open leanring-buddy.xcodeproj
 
 </details>
 
-Wisp appears in the menu bar (there is no Dock icon) and opens on **Today** with a checklist of the permissions it needs. Grant them, hold <kbd>Control</kbd> + <kbd>Option</kbd>, and talk. The first launch downloads the on-device speech models once; until they are ready, Apple's built-in engines stand in.
+Wisp appears in the menu bar (there is no Dock icon) and opens on a new chat with a checklist of the permissions it needs. Grant them, hold <kbd>Control</kbd> + <kbd>Option</kbd>, and talk. The first launch downloads the on-device speech models once; until they are ready, Apple's built-in engines stand in.
 
 > [!NOTE]
 > The Xcode project and scheme keep their original `leanring-buddy` name, typo included. Only the app is called Wisp. Please don't rename them.
@@ -387,7 +371,7 @@ Don't launch `Wisp.app/Contents/MacOS/Wisp` from a shell (speech recognition the
 
 <details><summary><b>Is it really free?</b></summary>
 
-Yes. Wisp is open source under the MIT license, and the default setup costs nothing to run because the model, speech and voice are all on your Mac. If you choose a cloud model, you pay that provider with your own key or subscription.
+Yes. Wisp is open source under the AGPL-3.0 license, and the default setup costs nothing to run because the model, speech and voice are all on your Mac. If you choose a cloud model, you pay that provider with your own key or subscription.
 
 </details>
 <details><summary><b>What leaves my Mac?</b></summary>
@@ -397,7 +381,7 @@ By default, nothing. Speech to text, voice, OCR and the local model all run on-d
 </details>
 <details><summary><b>Can it do something I didn't want?</b></summary>
 
-Anything that sends, deletes, pays, posts, invites or runs a command shows a card first, even if you turned on auto-approve, and you can edit the wording before you allow it. Password and payment fields in the browser are refused outright. Scheduled automations only get tools that never prompt.
+Anything that sends, deletes, pays, posts, invites or runs a command shows a card first, even if you turned on auto-approve, and you can edit the wording before you allow it. Password and payment fields in the browser are refused outright. Jobs that run on their own can only read, unless you let them prepare a text or a reminder, and that waits for your click.
 
 </details>
 <details><summary><b>Which Macs does it need?</b></summary>
@@ -450,11 +434,11 @@ Hold <kbd>⌃</kbd><kbd>⌥</kbd> and talk, or tap it to type. The ⚡ rows neve
 | *"Walk me through turning on FileVault"* | Numbered boxes over System Settings | 🧠 |
 | *"Solve this"* | Handwritten working beside the problem | 🧠 |
 | *"Draft an email to Sam about Friday"* | An editable draft, sent only when you press Send | 🧠 |
-| *"Every morning, summarise what's due today"* | A buddy that does it on schedule | 🧠 |
+| *"Every morning, summarise what's due today"* | A job card to check, then it runs on schedule | 🧠 |
 
 ## Models
 
-Local is the default and the private path. Choose the brain in **Settings → Model**, and give any buddy its own.
+Local is the default and the private path. Choose the brain in **Settings → Model**, and give any job its own.
 
 | Provider | Runs | Needs |
 |---|---|---|
@@ -510,7 +494,7 @@ Almost everything lives in the Wisp window. Shipped defaults are in [`leanring-b
 | `~/.wisp/sources.json` | Your own HTTPS endpoints for glance cards |
 | `~/.wisp/skills/*.md` | Skills: only their names cost tokens until one is loaded |
 | `~/.wisp/brain/` | The brain: an Obsidian-compatible markdown vault |
-| `~/Library/Application Support/Wisp/` | History, buddies, automations, routines, learned shortcuts, usage log |
+| `~/Library/Application Support/Wisp/` | History, jobs, routines, learned shortcuts, usage log |
 
 **Extras:** load [`chrome-extension/`](chrome-extension) unpacked for tab organizing (it talks to Wisp over a loopback-only WebSocket that accepts only that extension); install [cua-driver](https://github.com/trycua/cua) to operate native apps (every click still asks); paste a Canvas feed URL on the Canvas page (kept only in your Keychain).
 
@@ -535,10 +519,10 @@ leanring-buddy/           the app (Swift / SwiftUI + AppKit, ~350 files)
 ├── DesignSystem/         colour, type, spacing, motion tokens and themes
 ├── Components/           Wisp mark, glass panels, bento tiles, icon system
 ├── DynamicIsland/        notch island, quick chat, morning briefing, quiet mode
-├── WispWindow/           the Wisp window: Today, Chat, Buddies, Automations, Canvas, Settings
+├── WispWindow/           the Wisp window: chat, Jobs, Library, Settings
 ├── Brain/                the local wiki: pages, search, ingest, digests, lint
-├── Buddies/              agents: threads, memory, models, tools, delegation, characters
-├── Automations/          trigger → source → action → output engine
+├── Buddies/              the older named agents: hidden on new installs, still used by workflows
+├── Automations/          jobs: trigger → source → action → output, and approvals that wait
 ├── Jobs/                 Canvas calendar sync and the daily checklist
 ├── LearnedShortcuts/     save and replay a finished turn with no model
 ├── WindowManagement/     voice window layout
@@ -596,7 +580,7 @@ Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Se
 
 ## License
 
-MIT. See [LICENSE](LICENSE) for the copyright notices.
+AGPL-3.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for the copyright notices and the Sentient OS attribution.
 
 Created by [Anay Parwal](https://anayparwal.pages.dev/), a student developer in New Jersey. Read the [Wisp case study](https://anayparwal.pages.dev/wisp/).
 

@@ -57,10 +57,16 @@ swiftc -target arm64-apple-macos26.0 \
   Tests/AgentRuntimeIntegration/ClaudeSubscriptionProviderTests.swift \
   Tests/AgentRuntimeIntegration/ChatGPTSubscriptionProviderTests.swift \
   Tests/AgentRuntimeIntegration/BuddySteeringTests.swift \
+  Tests/AgentRuntimeIntegration/GarbledToolCallTests.swift \
+  Tests/AgentRuntimeIntegration/LookAtScreenTests.swift \
   Tests/AgentRuntimeIntegration/BuddyTeamTests.swift \
   Tests/AgentRuntimeIntegration/BuddyMemoryReviewTests.swift \
   Tests/AgentRuntimeIntegration/BuddyFailoverTests.swift \
   Tests/AgentRuntimeIntegration/BuddyFlowTests.swift \
+  Tests/AgentRuntimeIntegration/DeletedJobTests.swift \
+  Tests/AgentRuntimeIntegration/JobSettingsTests.swift \
+  Tests/AgentRuntimeIntegration/HeldActionFlowTests.swift \
+  Tests/AgentRuntimeIntegration/HidingBuddiesTests.swift \
   Tests/AgentRuntimeIntegration/ComposioConnectionsTests.swift \
   Tests/AgentRuntimeIntegration/CuaToolRoutingTests.swift \
   Tests/AgentRuntimeIntegration/ConfirmationTimingTests.swift \

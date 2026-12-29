@@ -236,6 +236,8 @@ final class AgentToolRegistry: ObservableObject {
         let content: String
         let isError: Bool
         let wasDeclined: Bool
+        /// Saved for the user to approve later. Nothing ran, and nobody refused it.
+        var wasHeld = false
         /// The arguments the implementation actually ran with — after input
         /// preparation and any edits the user made on the confirmation card.
         /// Nil when nothing ran. History records this rather than the model's call.
@@ -244,7 +246,7 @@ final class AgentToolRegistry: ObservableObject {
 
     /// Runs a tool by name, asking permission first when the tool needs it.
     ///
-    /// **This is the only path to a tool's implementation.** The check lives
+    /// **This and `runHeldAction` are the only paths to a tool's implementation.** The check lives
     /// here rather than in the caller because callers multiply: an agent turn
     /// today, a cloud runtime, a Job, a Skill tomorrow. A boundary enforced by
     /// every caller remembering to enforce it is not a boundary — it is a
@@ -254,7 +256,11 @@ final class AgentToolRegistry: ObservableObject {
     /// An unknown name is a normal outcome, not an exception: models
     /// occasionally invent tools, and the useful response is to tell the model
     /// so it can correct itself on the next turn.
-    func invoke(name: String, input: JSONValue) async -> Outcome {
+    ///
+    /// - Parameter runPermissionBroker: Who this run asks instead of the usual card; a job nobody is
+    ///   watching passes one that saves the action (`AgentRunToolkit.permissionBroker`).
+    func invoke(name: String, input: JSONValue, askingWith runPermissionBroker: ToolPermissionBroker? = nil) async -> Outcome {
+        let permissionBroker = runPermissionBroker ?? self.permissionBroker
         guard let tool = toolsByName[name] else {
             let available = toolNames.sorted().joined(separator: ", ")
             return Outcome(
@@ -271,7 +277,9 @@ final class AgentToolRegistry: ObservableObject {
             case .ready(let preparedInput):
                 inputToRun = preparedInput
             case .finished(let resultText):
-                return Outcome(content: resultText, isError: false, wasDeclined: false)
+                return Outcome(
+                    content: permissionBroker.resultText(forUnpreparedCall: resultText), isError: false, wasDeclined: false
+                )
             }
         }
 
@@ -284,14 +292,22 @@ final class AgentToolRegistry: ObservableObject {
                 toolInput: inputToRun
             )
             let decision = approvalOutcome.decision
-            guard decision.isApproved else {
-                let reason: String
-                if case .declined(let declineReason) = decision { reason = declineReason }
-                else { reason = "not approved" }
+            switch decision {
+            case .approved:
+                break
+            case .declined(let reason):
                 return Outcome(
                     content: "the user did not approve this (\(reason)). tell them briefly and don't try it again.",
                     isError: false, wasDeclined: true
                 )
+            case .held:
+                return Outcome(
+                    content: "Saved for approval. Not done. The user decides later in Wisp. Say it is waiting for them, "
+                        + "never that it was sent or added, and don't call this again for the same thing.",
+                    isError: false, wasDeclined: false, wasHeld: true
+                )
+            case .notHeld(let reason):
+                return Outcome(content: "Not done and not saved. \(reason)", isError: true, wasDeclined: false)
             }
             // Re-applied against the input that was asked about, through the
             // one rule that only lets edits touch the card's text fields.
@@ -307,6 +323,27 @@ final class AgentToolRegistry: ObservableObject {
         } catch {
             return Outcome(content: error.localizedDescription, isError: true, wasDeclined: false, executedToolInput: inputToRun)
         }
+    }
+
+    /// Runs an action the user approved after it was saved, exactly as saved: no preparation, no
+    /// second question. The ticket can only come from `HeldActionStore.beginRunning`, and works once.
+    func runHeldAction(_ ticket: HeldActionTicket) async -> Outcome {
+        guard HeldActionPolicy.canWait(toolNamed: ticket.toolName),
+              let tool = toolsByName[ticket.toolName],
+              HeldActionPolicy.fingerprint(of: tool.definition) == ticket.toolFingerprint,
+              let savedInput = ticket.takeInput() else {
+            return Outcome(content: "This can't be run any more.", isError: true, wasDeclined: false)
+        }
+        do {
+            let result = try await tool.implementation(savedInput)
+            return Outcome(content: result, isError: false, wasDeclined: false, executedToolInput: savedInput)
+        } catch {
+            return Outcome(content: error.localizedDescription, isError: true, wasDeclined: false, executedToolInput: savedInput)
+        }
+    }
+
+    func fingerprint(ofToolNamed name: String) -> String? {
+        toolsByName[name].map { HeldActionPolicy.fingerprint(of: $0.definition) }
     }
 
     // MARK: - Built-in tools

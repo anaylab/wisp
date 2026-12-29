@@ -5,7 +5,7 @@
 //  Today's "Next up" tile: everything Wisp will do on its own later and when each runs --
 //  automations, buddies that still keep their own schedule, and scheduled workflows -- merged by
 //  `WispScheduledPolicy` into one soonest-first list. Shows the next three; "Show all" opens the
-//  rest grouped Today / Tomorrow / Later. Tapping the tile opens the Automations page.
+//  rest grouped Today / Tomorrow / Later. Tapping the tile opens the Jobs page.
 //
 
 import SwiftUI
@@ -13,47 +13,14 @@ import SwiftUI
 struct AutomationNextRunsTile: View {
     @ObservedObject private var automationEngine = AutomationEngine.shared
     @ObservedObject private var buddyStore = BuddyStore.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
     @ObservedObject private var workflowStore = WorkflowStore.shared
 
     /// The tile is small; "Show all" expands it.
     private let maximumVisibleRuns = 3
     @State private var isShowingAll = false
 
-    private var scheduledItems: [WispScheduledItem] {
-        let now = Date()
-        let automationItems = automationEngine.nextRuns.map { upcomingRun in
-            WispScheduledItem(
-                id: "automation-\(upcomingRun.automationID.uuidString)",
-                source: .automation,
-                title: upcomingRun.automationName,
-                buddyID: upcomingRun.buddyID,
-                nextRun: upcomingRun.date
-            )
-        }
-        let buddyItems: [WispScheduledItem] = buddyStore.buddies.compactMap { buddy in
-            guard buddy.schedule.isRepeating, let nextRun = buddy.nextScheduledRunAt else { return nil }
-            return WispScheduledItem(
-                id: "buddy-\(buddy.id.uuidString)", source: .buddy, title: buddy.name, buddyID: buddy.id, nextRun: nextRun
-            )
-        }
-        let workflowItems: [WispScheduledItem] = workflowStore.workflows.compactMap { workflow in
-            guard workflow.isScheduled == true else { return nil }
-            let nextRun = workflow.graph.nodes
-                .filter { $0.kind == .trigger && $0.text("trigger") == WorkflowTriggerType.schedule.rawValue }
-                .compactMap { WispScheduledPolicy.nextDailyRun(timeText: $0.text("time"), after: now) }
-                .min()
-            guard let nextRun else { return nil }
-            return WispScheduledItem(
-                id: "workflow-\(workflow.id.uuidString)", source: .workflow, title: workflow.title, buddyID: nil, nextRun: nextRun
-            )
-        }
-        return WispScheduledPolicy.merged(
-            automationItems: automationItems,
-            buddyItems: buddyItems,
-            workflowItems: workflowItems,
-            buddyIDsOwnedByAutomations: buddyStore.buddyIDsWhoseSchedulesAreOwnedByAutomations
-        )
-    }
+    private var scheduledItems: [WispScheduledItem] { WispScheduledPolicy.currentItems() }
 
     var body: some View {
         WispBentoTile(
@@ -96,7 +63,7 @@ struct AutomationNextRunsTile: View {
             Text("Nothing scheduled")
                 .font(WispFont.bodyMedium)
                 .foregroundStyle(WispColor.textPrimary)
-            Text("Add one from Automations.")
+            Text("Add one from Jobs.")
                 .font(WispFont.callout)
                 .foregroundStyle(WispColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -126,7 +93,7 @@ struct AutomationNextRunsTile: View {
 
     @ViewBuilder
     private func ownerFace(for scheduledItem: WispScheduledItem) -> some View {
-        if let buddyID = scheduledItem.buddyID, let buddy = buddyStore.buddy(withID: buddyID) {
+        if let buddy = buddyStore.shownBuddy(withID: scheduledItem.buddyID) {
             BuddyAvatar(colorIndex: buddy.colorIndex, size: 24)
         } else {
             Image(systemName: scheduledItem.source == .workflow ? "point.3.connected.trianglepath.dotted" : "sparkles")
@@ -134,5 +101,44 @@ struct AutomationNextRunsTile: View {
                 .foregroundStyle(WispColor.accentText)
                 .frame(width: 24, height: 24)
         }
+    }
+}
+
+extension WispScheduledPolicy {
+    /// Everything Wisp will do on its own later, soonest first, read from the live stores.
+    static func currentItems(now: Date = Date()) -> [WispScheduledItem] {
+        let automationEngine = AutomationEngine.shared, buddyStore = BuddyStore.shared, workflowStore = WorkflowStore.shared
+        let automationItems = automationEngine.nextRuns.map { upcomingRun in
+            WispScheduledItem(
+                id: "automation-\(upcomingRun.automationID.uuidString)",
+                source: .automation,
+                title: upcomingRun.automationName,
+                buddyID: upcomingRun.buddyID,
+                nextRun: upcomingRun.date
+            )
+        }
+        let buddyItems: [WispScheduledItem] = buddyStore.shownBuddies.compactMap { buddy in
+            guard buddy.schedule.isRepeating, let nextRun = buddy.nextScheduledRunAt else { return nil }
+            return WispScheduledItem(
+                id: "buddy-\(buddy.id.uuidString)", source: .buddy, title: buddy.name, buddyID: buddy.id, nextRun: nextRun
+            )
+        }
+        let workflowItems: [WispScheduledItem] = workflowStore.workflows.compactMap { workflow in
+            guard workflow.isScheduled == true else { return nil }
+            let nextRun = workflow.graph.nodes
+                .filter { $0.kind == .trigger && $0.text("trigger") == WorkflowTriggerType.schedule.rawValue }
+                .compactMap { nextDailyRun(timeText: $0.text("time"), after: now) }
+                .min()
+            guard let nextRun else { return nil }
+            return WispScheduledItem(
+                id: "workflow-\(workflow.id.uuidString)", source: .workflow, title: workflow.title, buddyID: nil, nextRun: nextRun
+            )
+        }
+        return merged(
+            automationItems: automationItems,
+            buddyItems: buddyItems,
+            workflowItems: workflowItems,
+            buddyIDsOwnedByAutomations: buddyStore.buddyIDsWhoseSchedulesAreOwnedByAutomations
+        )
     }
 }

@@ -108,7 +108,7 @@ if $uninstall; then
     fi
     say ""
     say "Your data was left alone. To delete it too:"
-    say "  ~/Library/Application Support/Wisp     buddies, history, files"
+    say "  ~/Library/Application Support/Wisp     jobs, history, files"
     say "  ~/.wisp                                memory, brain, skills, settings"
     say "Permissions (microphone, screen recording, accessibility) can be removed in System Settings → Privacy & Security."
     exit 0

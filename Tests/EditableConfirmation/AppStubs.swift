@@ -7,6 +7,14 @@
 enum ShortcutsToolRouting { static let runShortcutToolName = "run_shortcut" }
 enum BuddyDelegationToolNames { static let askBuddy = "ask_buddy" }
 enum MessagingToolNames { static let sendIMessage = "send_imessage" }
+enum BuddyTeamToolNames { static let createBuddy = "create_buddy" }
+enum JobsToolNames { static let applyStudyBlocks = "wisp_jobs_apply_study_blocks" }
+/// Only names the app on a Composio read card; no curated apps are needed here.
+struct ComposioApp {
+    let name: String
+    let slug: String
+    static let curated: [ComposioApp] = []
+}
 
 // `GlanceCard.swift` (the card model the confirmation card is made of) also
 // names the resolved states of the data-backed card kinds. Nothing here

@@ -83,7 +83,7 @@ final class ChecklistStreakStore: ObservableObject {
         )
     }
 
-    /// Called by `DailyChecklistView` when every item of today's checklist is
+    /// Called by the Today page when every item of today's checklist is
     /// complete. Idempotent per day: ticking an item off and on again doesn't
     /// celebrate twice.
     func recordChecklistFinished(today: Date) {

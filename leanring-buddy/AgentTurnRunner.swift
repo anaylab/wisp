@@ -117,6 +117,14 @@ final class AgentTurnRunner {
         /// here as not succeeded. Structured, so a finished turn can be offered as a learned
         /// shortcut without parsing History's step text back into JSON.
         var executedToolCalls: [ShortcutRecordedToolCall] = []
+        /// The model garbled its tool call again after being told, so what it was trying to do did
+        /// not happen. `terminalText` says so; the model's own words, often "done", are dropped.
+        var endedOnGarbledToolCall = false
+    }
+
+    /// Lets a caller that reports success or failure count such a run as failed.
+    struct GarbledToolCallError: LocalizedError {
+        let errorDescription: String?
     }
 
     private let modelProvider: any ModelProvider
@@ -192,9 +200,11 @@ final class AgentTurnRunner {
             maximumToolCount: maximumToolCount,
             alwaysBoostComposioTools: runToolkit.alwaysOffersComposioTools
         ) + toolkit.additionalTools.map(\.definition)
+            + (toolkit.lookAtScreen == nil ? [] : [LookAtScreenTool.definition])
 
         var steps: [AgentStepRecord] = []
         var executedToolCalls: [ShortcutRecordedToolCall] = []
+        var hasRetriedGarbledToolCall = false
 
         // The conversation as typed messages, prior turns included. History
         // arrives already in this shape — the caller holds the canonical
@@ -253,6 +263,9 @@ final class AgentTurnRunner {
             // than inside a provider, where the guarantee would only ever be
             // as good as that one provider.
             //
+            // The newest message keeps its images: after a look at the screen, that is where the
+            // picture the model asked for is.
+            //
             // Except for a provider that signs its reasoning against the whole
             // conversation so far (Claude): there, dropping the screenshot
             // would edit history mid-loop and void the thinking behind the
@@ -262,7 +275,9 @@ final class AgentTurnRunner {
                 && !modelProvider.capabilities.requiresAppendOnlyHistoryWithinTurn
             let request = ModelRequest(
                 systemPrompt: systemPrompt,
-                messages: dropsImagesOnLaterPasses ? messages.map(\.withoutImages) : messages,
+                messages: dropsImagesOnLaterPasses
+                    ? messages.dropLast().map(\.withoutImages) + messages.suffix(1)
+                    : messages,
                 tools: tools
             )
 
@@ -338,6 +353,37 @@ final class AgentTurnRunner {
                 onStep(malformedStep)
             }
 
+            // Nothing but a garbled call: the tool never ran, whatever the text around it says
+            // ("Okay, I've set that reminder"). The model gets one chance to write it again.
+            if requestedCalls.isEmpty && !turn.malformedToolCallDescriptions.isEmpty {
+                // A reply that was only the tag has no blocks, and an empty message is rejected.
+                let assistantBlocks = turn.content.isEmpty
+                    ? [.text("(unreadable tool call)")]
+                    : turn.content
+                if !hasRetriedGarbledToolCall && !isFinalIteration {
+                    hasRetriedGarbledToolCall = true
+                    messages.append(BuddyChatMessage(role: .assistant, blocks: assistantBlocks))
+                    messages.append(BuddyChatMessage(
+                        role: .user,
+                        text: Self.garbledToolCallCorrection(for: turn.malformedToolCallDescriptions)
+                    ))
+                    continue
+                }
+                let failureText = executedToolCalls.contains(where: \.succeeded)
+                    ? "I couldn't finish that. The last tool request came out garbled, so that step wasn't done."
+                    : "I couldn't do that. The tool request came out garbled, so nothing was done. Try asking again."
+                messages.append(BuddyChatMessage(role: .assistant, text: failureText))
+                return Outcome(
+                    terminalText: failureText,
+                    steps: steps,
+                    hitIterationCap: false,
+                    messages: Array(messages[indexOfFirstMessageInThisTurn...]),
+                    usage: totalUsage,
+                    executedToolCalls: executedToolCalls,
+                    endedOnGarbledToolCall: true
+                )
+            }
+
             // No tools wanted, or none left to give — this is the answer.
             if requestedCalls.isEmpty || isFinalIteration {
                 // Released to speech only now, and only if the model neither
@@ -383,10 +429,40 @@ final class AgentTurnRunner {
             // as structured data and never materialises the tag at all.
             let assistantBlocks = turn.content
             var resultBlocks: [BuddyContentBlock] = []
+            var blocksFromLooking: [BuddyContentBlock] = []
             for call in requestedCalls {
                 try Task.checkCancellation()
 
                 let toolStartedAt = Date()
+
+                // Handled here because its result is a picture, and tool results are text. Not in
+                // `executedToolCalls`: looking does nothing worth replaying or counting as done.
+                if call.name == LookAtScreenTool.name, let lookAtScreen = toolkit.lookAtScreen {
+                    let look = await lookAtScreen(!executedToolCalls.isEmpty)
+                    try Task.checkCancellation()
+                    let lookStep = AgentStepRecord(
+                        kind: .tool(name: call.name),
+                        summary: look == nil ? "Couldn't see your screen" : "Looked at your screen",
+                        startedAt: toolStartedAt,
+                        durationSeconds: Date().timeIntervalSince(toolStartedAt),
+                        isError: look == nil
+                    )
+                    steps.append(lookStep)
+                    onStep(lookStep)
+                    resultBlocks.append(.toolResult(
+                        toolUseID: call.id, toolName: call.name,
+                        content: look == nil
+                            ? "the screen couldn't be captured. screen recording permission may be off."
+                            : "the user's screen is attached to this message.",
+                        isError: look == nil
+                    ))
+                    if let look {
+                        // One picture is enough when the model asks twice in one reply.
+                        blocksFromLooking = look.images.map { .image(data: $0.data, label: $0.label) }
+                        if !look.contextText.isEmpty { blocksFromLooking.append(.text(look.contextText)) }
+                    }
+                    continue
+                }
 
                 // No permission check here any more. The registry asks before
                 // it runs anything that needs asking, so a second check would
@@ -397,19 +473,20 @@ final class AgentTurnRunner {
                 executedToolCalls.append(ShortcutRecordedToolCall(
                     toolName: call.name,
                     toolInput: outcome.executedToolInput ?? call.input,
-                    succeeded: !outcome.isError && !outcome.wasDeclined
+                    succeeded: !outcome.isError && !outcome.wasDeclined && !outcome.wasHeld
                 ))
 
-                if outcome.wasDeclined {
-                    let declinedStep = AgentStepRecord(
+                if outcome.wasDeclined || outcome.wasHeld {
+                    let notRunStep = AgentStepRecord(
                         kind: .tool(name: call.name),
-                        summary: "Not run — you didn't approve it",
-                        detail: call.input.compactDescription,
+                        summary: outcome.wasHeld ? "Saved for your OK" : "Not run — you didn't approve it",
+                        // A held call's words are deleted once it is resolved; History would keep them.
+                        detail: outcome.wasHeld ? nil : call.input.compactDescription,
                         startedAt: toolStartedAt,
                         durationSeconds: Date().timeIntervalSince(toolStartedAt)
                     )
-                    steps.append(declinedStep)
-                    onStep(declinedStep)
+                    steps.append(notRunStep)
+                    onStep(notRunStep)
 
                     resultBlocks.append(
                         .toolResult(toolUseID: call.id, toolName: call.name,
@@ -437,6 +514,14 @@ final class AgentTurnRunner {
                 )
             }
 
+            // After every tool result: providers want the results first.
+            resultBlocks += blocksFromLooking
+
+            // Beside calls that did run, so the model doesn't count the garbled one among them.
+            if !turn.malformedToolCallDescriptions.isEmpty {
+                resultBlocks.append(.text(Self.garbledToolCallCorrection(for: turn.malformedToolCallDescriptions)))
+            }
+
             // Messages the user sent while this run worked join it here, after
             // the results, so the next model call answers with them in mind.
             if let takeSteeringMessages = toolkit.takeSteeringMessages {
@@ -459,7 +544,7 @@ final class AgentTurnRunner {
 
             // Record what was asked and what came back. The results become the
             // last user message, so they are what the model answers next — and
-            // because they carry no image, the screenshot is not resent.
+            // they carry no image unless the model just looked at the screen.
             messages.append(BuddyChatMessage(role: .assistant, blocks: assistantBlocks))
             messages.append(BuddyChatMessage(role: .user, blocks: resultBlocks))
         }
@@ -473,6 +558,15 @@ final class AgentTurnRunner {
             usage: totalUsage,
             executedToolCalls: executedToolCalls
         )
+    }
+
+    /// What the model is told about calls that could not be read, quoting them so it can fix them.
+    private static func garbledToolCallCorrection(for descriptions: [String]) -> String {
+        """
+        [Automatic message from Wisp, not the user] This tool call was malformed, so it did not run and nothing was done:
+        \(descriptions.joined(separator: "\n").prefix(1500))
+        If it is still needed, write it again with complete, valid JSON. Otherwise answer without it, and don't say it was done.
+        """
     }
 
     /// Runs one tool, giving up after `perToolTimeoutSeconds`.
@@ -505,7 +599,7 @@ final class AgentTurnRunner {
                 if let runTool = runToolkit.additionalTool(named: name) {
                     return AgentToolRegistry.Outcome(content: await runTool.run(input), isError: false, wasDeclined: false)
                 }
-                return await registry.invoke(name: name, input: input)
+                return await registry.invoke(name: name, input: input, askingWith: runToolkit.permissionBroker)
             }
             group.addTask { @MainActor in
                 try? await Task.sleep(nanoseconds: UInt64(Self.timeoutSeconds(forToolNamed: name) * 1_000_000_000))

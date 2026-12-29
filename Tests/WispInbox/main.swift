@@ -38,8 +38,27 @@ let approvals = (0..<5).map { entry("a\($0)", .approval, Double($0)) } + [entry(
 let approvalLayout = WispInboxPolicy.layout(of: approvals)
 check(approvalLayout.shownIDs.count == 5 && approvalLayout.hiddenCount == 1, "approvals were \(approvalLayout)")
 
+// A full waiting list (10 saved actions) is shown whole, above everything else.
+let savedActions = (0..<10).map { entry("held\($0)", .approval, 80_000 + Double($0)) }
+let savedLayout = WispInboxPolicy.layout(of: many + savedActions)
+check(savedLayout.shownIDs == savedActions.map(\.id), "saved actions were \(savedLayout)")
+
 // Empty and zero limit.
 check(WispInboxPolicy.layout(of: []).shownIDs.isEmpty, "empty")
 check(WispInboxPolicy.layout(of: many, visibleLimit: 0).hiddenCount == 6, "zero limit")
+
+// Dismissing one approval leaves the next one showing.
+let firstRequest = UUID(), secondRequest = UUID()
+var dismissals = WispInboxDismissals()
+dismissals.dismiss(id: WispInboxDismissals.approvalID(forConfirmationWithID: firstRequest))
+check(dismissals.isDismissed(id: WispInboxDismissals.approvalID(forConfirmationWithID: firstRequest)), "a dismissed approval came back")
+check(!dismissals.isDismissed(id: WispInboxDismissals.approvalID(forConfirmationWithID: secondRequest)), "a later approval was hidden")
+
+// A condition that cleared shows again the next time, and leaves the others alone.
+dismissals.dismiss(id: "ollama")
+dismissals.dismiss(id: "listening-paused")
+dismissals.conditionCleared(id: "ollama")
+check(!dismissals.isDismissed(id: "ollama"), "a cleared condition stayed dismissed")
+check(dismissals.isDismissed(id: "listening-paused"), "clearing one condition brought back another")
 
 if failures == 0 { print("WispInbox: all checks passed") } else { exit(1) }

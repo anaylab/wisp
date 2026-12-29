@@ -2,13 +2,13 @@
 //  AutomationsHubView.swift
 //  leanring-buddy
 //
-//  Everything about automations in one embeddable view: a "Say it" box, anything that needs
-//  the user, the list (pause switch, Run now, history, edit), and the ready-made gallery.
-//  `AutomationsPage` is this view as a page; the Buddies section embeds it directly.
+//  The Jobs page: a "Say it" box, every job in one of three groups (Needs you, Runs on its own,
+//  When you ask; `JobListPolicy` decides which), and the ready-made gallery. "Job" is only the
+//  word on screen; in code and on disk a job is an `Automation`.
 //
-//  Three ways in, one card out. Saying it, picking a template and "Save as automation" on a
-//  History answer all end in `AutomationDraftCardView`, so there is a single place where an
-//  automation is looked over and saved. Other parts of the app ask for the card through
+//  Three ways in, one card out. Saying it, picking a template and "Save as job" on a
+//  History answer all end in `AutomationDraftCardView`, so there is a single place where a
+//  job is looked over and saved. Other parts of the app ask for the card through
 //  `WispWindowRouter` (`pendingAutomationDraft`, `isNewAutomationRequested`,
 //  `automationIDToOpen`); this view takes each request and clears it.
 //
@@ -28,6 +28,8 @@ struct AutomationsHubView: View {
     @ObservedObject private var automationStore = AutomationStore.shared
     @ObservedObject private var automationEngine = AutomationEngine.shared
     @ObservedObject private var buddyStore = BuddyStore.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
+    @ObservedObject private var heldActionStore = HeldActionStore.shared
     @ObservedObject private var router = WispWindowRouter.shared
 
     @State private var sayItText = ""
@@ -56,8 +58,7 @@ struct AutomationsHubView: View {
                     .id(draftSession.id)
                     .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
                 }
-                needsYouSection
-                listSection
+                jobSections
                 gallerySection
             }
             .padding(20)
@@ -83,7 +84,7 @@ struct AutomationsHubView: View {
             router.automationIDToOpen = nil
         }
         .confirmationDialog(
-            "Delete this automation?",
+            "Delete this job?",
             isPresented: Binding(
                 get: { automationIDPendingDeletion != nil },
                 set: { if !$0 { automationIDPendingDeletion = nil } }
@@ -135,7 +136,7 @@ struct AutomationsHubView: View {
                 .controlSize(.small)
                 .disabled(sayItText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .pointerCursor(isEnabled: !sayItText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel("Make automation")
+                .accessibilityLabel("Make job")
 
                 Button {
                     beginDraft(AutomationDraftSaving.blankDraft())
@@ -176,7 +177,7 @@ struct AutomationsHubView: View {
         let spokenText = sayItText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !spokenText.isEmpty else { return }
 
-        let buddyReferences = buddyStore.buddies.map {
+        let buddyReferences = buddyStore.shownBuddies.map {
             AutomationBuddyReference(id: $0.id, name: $0.name, specialty: $0.specialty)
         }
         let parseResult = AutomationDraftParser.parse(spokenText, now: Date(), calendar: .current, buddies: buddyReferences)
@@ -213,6 +214,8 @@ struct AutomationsHubView: View {
     // MARK: - Drafts
 
     private func beginDraft(_ draft: AutomationDraft, existingAutomationID: UUID? = nil, initiallyOpenField: AutomationDraftField? = nil) {
+        // A saved job keeps what it has, so bringing Buddies back restores it.
+        let draft = existingAutomationID == nil && buddiesPreference.isHidden ? draft.withoutBuddy : draft
         withAnimation(WispMotion.island) {
             draftSession = AutomationDraftSession(
                 draft: draft,
@@ -236,88 +239,67 @@ struct AutomationsHubView: View {
     }
 
     private func delete(automationID: UUID) {
-        AutomationRunHistoryStore.shared.clear(forAutomationID: automationID)
-        automationStore.delete(automationID: automationID)
+        automationEngine.delete(automationID: automationID)
         if expandedAutomationID == automationID { expandedAutomationID = nil }
     }
 
-    // MARK: - Needs you
+    // MARK: - Jobs
 
     @ViewBuilder
-    private var needsYouSection: some View {
-        if !automationEngine.needsYou.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                AutomationSectionTitle(title: "Needs you")
-                ForEach(automationEngine.needsYou) { attentionItem in
-                    HStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.triangle")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(WispColor.warningText)
-                            .frame(width: 28, height: 28)
-                            .background(Circle().fill(WispColor.warning.opacity(0.16)))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(attentionItem.title)
-                                .font(WispFont.bodyMedium)
-                                .foregroundStyle(WispColor.textPrimary)
-                                .lineLimit(1)
-                            Text(attentionItem.detail)
-                                .font(WispFont.callout)
-                                .foregroundStyle(WispColor.textSecondary)
-                                .lineLimit(3)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 4)
-                        Button("Open") {
-                            withAnimation(WispMotion.smooth) { expandedAutomationID = attentionItem.automationID }
-                        }
-                        .buttonStyle(WispPillButtonStyle(isProminent: false))
-                        .controlSize(.small)
-                        .pointerCursor()
-                        Button {
-                            automationEngine.dismissAttentionItem(id: attentionItem.id)
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(WispColor.textTertiary)
-                                .frame(width: 22, height: 22)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .pointerCursor()
-                        .accessibilityLabel("Dismiss")
-                    }
-                    .padding(12)
-                    .wispBentoSurface()
-                }
-            }
-        }
+    private var jobSections: some View {
+        let groups = JobListPolicy.groups(
+            from: automationStore.automations,
+            attentionItems: automationEngine.needsYou,
+            nextRunDates: Dictionary(
+                automationEngine.nextRuns.map { ($0.automationID, $0.date) },
+                uniquingKeysWith: { firstDate, _ in firstDate }
+            ),
+            approvalDates: Dictionary(
+                heldActionStore.actions.map { ($0.automationID, $0.createdAt) }
+                    + heldActionStore.results.filter(\.needsLook).map { ($0.automationID, $0.resolvedAt) },
+                uniquingKeysWith: max
+            )
+        )
+        jobSection(title: "Needs you", jobs: groups.needsYou, needsTheUser: true)
+        jobSection(title: "Runs on its own", jobs: groups.runsOnItsOwn, needsTheUser: false)
+        jobSection(title: "When you ask", jobs: groups.whenYouAsk, needsTheUser: false)
     }
 
-    // MARK: - List
-
     @ViewBuilder
-    private var listSection: some View {
-        if !automationStore.automations.isEmpty {
+    private func jobSection(title: String, jobs: [Automation], needsTheUser: Bool) -> some View {
+        if !jobs.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                AutomationSectionTitle(
-                    title: "Your automations",
-                    detail: "\(automationStore.automations.count)"
-                )
-                ForEach(automationStore.automations) { automation in
-                    AutomationListRow(
+                AutomationSectionTitle(title: title, detail: "\(jobs.count)")
+                ForEach(jobs) { automation in
+                    JobListRow(
                         automation: automation,
+                        needsTheUser: needsTheUser,
                         isExpanded: expandedAutomationID == automation.id,
                         onToggleExpanded: {
                             withAnimation(WispMotion.smooth) {
                                 expandedAutomationID = expandedAutomationID == automation.id ? nil : automation.id
                             }
                         },
+                        onDismiss: { dismissFromNeedsYou(automation) },
                         onEdit: {
                             beginDraft(AutomationDraft(from: automation), existingAutomationID: automation.id)
                         },
                         onDelete: { automationIDPendingDeletion = automation.id }
                     )
                 }
+            }
+        }
+    }
+
+    /// Sends a job back to its own group. One that Wisp paused stays paused; the user has now
+    /// seen why, so from here on it is simply a paused job.
+    private func dismissFromNeedsYou(_ automation: Automation) {
+        withAnimation(WispMotion.smooth) {
+            for attentionItem in automationEngine.needsYou where attentionItem.automationID == automation.id {
+                automationEngine.dismissAttentionItem(id: attentionItem.id)
+            }
+            if JobListPolicy.wasPausedByWisp(automation) {
+                automationStore.setPausedReason(nil, forAutomationID: automation.id)
             }
         }
     }
@@ -345,7 +327,7 @@ struct AutomationsHubView: View {
             }
             .buttonStyle(.plain)
             .pointerCursor()
-            .accessibilityLabel("Ready-made automations")
+            .accessibilityLabel("Ready-made jobs")
             .accessibilityValue(isGalleryOpen ? "Expanded" : "Collapsed")
 
             if isGalleryOpen {
@@ -360,7 +342,7 @@ struct AutomationsHubView: View {
 
 // MARK: - Page
 
-/// `WispPage.automations`: the hub as a page.
+/// `WispPage.automations`, "Jobs" on screen: the hub as a page.
 struct AutomationsPage: View {
     init() {}
 
@@ -371,18 +353,28 @@ struct AutomationsPage: View {
 
 // MARK: - Row
 
-/// One automation in the list: owner face, name, when, last result, pause switch and Run now.
-/// Expanding it shows the history and the Edit / Delete buttons.
-private struct AutomationListRow: View {
+/// One job: its name, when it runs and how it last went, with Run in reach. Opened, it shows what
+/// the job does, its history, and Edit / Delete.
+private struct JobListRow: View {
     let automation: Automation
+    /// Listed under Needs you: the last line is a problem, and the row can be dismissed.
+    let needsTheUser: Bool
     let isExpanded: Bool
     let onToggleExpanded: () -> Void
+    let onDismiss: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
 
     @ObservedObject private var automationEngine = AutomationEngine.shared
     @ObservedObject private var runHistoryStore = AutomationRunHistoryStore.shared
     @ObservedObject private var buddyStore = BuddyStore.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
+    @ObservedObject private var heldActionStore = HeldActionStore.shared
+
+    /// In Needs you for a problem, not (only) for an action waiting for a yes or no.
+    private var canDismiss: Bool {
+        automationEngine.needsYou.contains { $0.automationID == automation.id } || JobListPolicy.wasPausedByWisp(automation)
+    }
 
     private var isRunning: Bool {
         automationEngine.runningAutomationIDs.contains(automation.id)
@@ -391,10 +383,22 @@ private struct AutomationListRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerRow
+            HeldActionList(automationID: automation.id)
+                .padding(.horizontal, 14)
             if isExpanded {
                 VStack(alignment: .leading, spacing: 12) {
                     Divider().opacity(0.5)
-                    detailLine
+                    detailRows
+                    if buddiesPreference.isHidden {
+                        switch automation.action {
+                        case .syncCanvas: JobsTab(part: .canvas)
+                        case .buildDailyChecklist: JobsTab(part: .checklist)
+                        default: EmptyView()
+                        }
+                    }
+                    if case .askBuddy = automation.action {
+                        AutomationNotesEditor(automationID: automation.id)
+                    }
                     AutomationRunHistoryView(automationID: automation.id)
                     HStack(spacing: 8) {
                         Button("Edit", action: onEdit)
@@ -415,6 +419,8 @@ private struct AutomationListRow: View {
         .wispBentoSurface(isInteractive: false, isLive: isRunning)
     }
 
+    // MARK: - Header
+
     private var headerRow: some View {
         HStack(spacing: 10) {
             Button(action: onToggleExpanded) {
@@ -425,10 +431,20 @@ private struct AutomationListRow: View {
                             .font(WispFont.bodyMedium)
                             .foregroundStyle(automation.isEnabled ? WispColor.textPrimary : WispColor.textTertiary)
                             .lineLimit(1)
-                        Text(statusLine)
-                            .font(WispFont.caption)
-                            .foregroundStyle(statusLineIsProblem ? WispColor.warningText : WispColor.textSecondary)
-                            .lineLimit(1)
+                        if let whenLine {
+                            Text(whenLine)
+                                .font(WispFont.caption)
+                                .foregroundStyle(WispColor.textSecondary)
+                                .lineLimit(1)
+                        }
+                        // Redrawn each minute, or "Just now" would stay for as long as the page is open.
+                        TimelineView(.everyMinute) { _ in
+                            Text(lastResultLine)
+                                .font(WispFont.caption)
+                                .foregroundStyle(needsTheUser && !isRunning ? WispColor.warningText : WispColor.textTertiary)
+                                .lineLimit(needsTheUser ? 3 : 1)
+                                .multilineTextAlignment(.leading)
+                        }
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
@@ -440,42 +456,71 @@ private struct AutomationListRow: View {
             }
             .buttonStyle(.plain)
             .pointerCursor()
-            .accessibilityLabel("\(automation.name). \(statusLine)")
-            .accessibilityHint(isExpanded ? "Collapses the details." : "Shows history and options.")
+            .accessibilityLabel([automation.name, whenLine, lastResultLine].compactMap { $0 }.joined(separator: ". "))
+            .accessibilityHint(isExpanded ? "Collapses the details." : "Shows what it does, its history and options.")
 
-            Button {
-                Task { _ = await automationEngine.run(automationID: automation.id, reason: .manual, parameterValues: nil) }
-            } label: {
-                if isRunning {
-                    ProgressView().controlSize(.mini)
-                } else {
-                    Image(systemName: "play.fill").font(.system(size: 9, weight: .bold))
-                }
+            runButton
+            // A job the user starts has nothing to pause from here; its switch is in the details.
+            if automation.trigger != .manual {
+                pauseSwitch
             }
-            .buttonStyle(WispPillButtonStyle(isProminent: false))
-            .controlSize(.small)
-            .disabled(isRunning)
-            .pointerCursor(isEnabled: !isRunning)
-            .help("Run now")
-            .accessibilityLabel("Run \(automation.name) now")
-
-            Toggle("", isOn: Binding(
-                get: { automation.isEnabled },
-                set: { isOn in automationEngine.setPaused(!isOn, forAutomationID: automation.id) }
-            ))
-            .labelsHidden()
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .pointerCursor()
-            .accessibilityLabel("\(automation.name) enabled")
+            if needsTheUser, canDismiss {
+                dismissButton
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
     }
 
+    private var runButton: some View {
+        Button {
+            Task { _ = await automationEngine.run(automationID: automation.id, reason: .manual, parameterValues: nil) }
+        } label: {
+            if isRunning {
+                ProgressView().controlSize(.mini)
+            } else if automation.trigger == .manual {
+                Text("Run")
+            } else {
+                Image(systemName: "play.fill").font(.system(size: 9, weight: .bold))
+            }
+        }
+        .buttonStyle(WispPillButtonStyle(isProminent: false))
+        .controlSize(.small)
+        .disabled(isRunning)
+        .pointerCursor(isEnabled: !isRunning)
+        .help("Run now")
+        .accessibilityLabel("Run \(automation.name) now")
+    }
+
+    private var pauseSwitch: some View {
+        Toggle("", isOn: Binding(
+            get: { automation.isEnabled },
+            set: { isOn in automationEngine.setPaused(!isOn, forAutomationID: automation.id) }
+        ))
+        .labelsHidden()
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .pointerCursor()
+        .accessibilityLabel("\(automation.name) enabled")
+    }
+
+    private var dismissButton: some View {
+        Button(action: onDismiss) {
+            Image(systemName: "xmark")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(WispColor.textTertiary)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerCursor()
+        .help("Dismiss")
+        .accessibilityLabel("Dismiss \(automation.name)")
+    }
+
     @ViewBuilder
     private var ownerFace: some View {
-        if let buddyID = automation.buddyID, let buddy = buddyStore.buddy(withID: buddyID) {
+        if let buddy = buddyStore.shownBuddy(withID: automation.buddyID) {
             BuddyAvatar(
                 colorIndex: buddy.colorIndex,
                 size: 30,
@@ -490,47 +535,84 @@ private struct AutomationListRow: View {
         }
     }
 
-    private var latestOutcome: AutomationRunOutcome? {
-        runHistoryStore.latestRecord(forAutomationID: automation.id)?.outcome
+    // MARK: - Lines
+
+    private var nextRunDate: Date? {
+        automationEngine.nextRuns.first { $0.automationID == automation.id }?.date ?? automation.nextRunAt
     }
 
-    private var statusLineIsProblem: Bool {
-        if !automation.isEnabled { return automation.pausedReason != nil }
-        return latestOutcome?.needsAttention == true
-    }
-
-    /// Paused (with Wisp's reason, if it paused it), or the last problem, or when it runs next,
-    /// or just the trigger in words.
-    private var statusLine: String {
-        if !automation.isEnabled {
-            if let pausedReason = automation.pausedReason { return pausedReason }
-            return "Paused · \(AutomationDisplayText.triggerSummary(automation.trigger))"
-        }
-        if isRunning { return "Running…" }
+    /// What starts it, and when that is next. Nil for a job with a Run button, which says it already.
+    private var whenLine: String? {
+        let triggerText = AutomationDisplayText.triggerSummary(automation.trigger)
+        if !automation.isEnabled { return "Paused · \(triggerText)" }
         if automationEngine.automationIDsWaitingForInternet.contains(automation.id) {
             return "Waiting for the internet · runs when it's back"
         }
-        if statusLineIsProblem { return AutomationDisplayText.outcomeText(latestOutcome) }
-        if case .schedule = automation.trigger, let nextRunAt = automation.nextRunAt {
-            return "\(AutomationDisplayText.triggerSummary(automation.trigger)) · next \(AutomationDisplayText.whenText(nextRunAt))"
+        if case .schedule = automation.trigger, let nextRunDate {
+            return "\(triggerText) · next \(AutomationDisplayText.whenText(nextRunDate))"
         }
-        return AutomationDisplayText.triggerSummary(automation.trigger)
+        return automation.trigger == .manual ? nil : triggerText
     }
 
-    /// What it reads and where the answer goes, shown once expanded.
-    private var detailLine: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if case .askBuddy(let instruction) = automation.action {
-                Text(instruction)
-                    .font(WispFont.callout)
-                    .foregroundStyle(WispColor.textSecondary)
-                    .lineLimit(4)
-                    .fixedSize(horizontal: false, vertical: true)
+    /// Running, Wisp's reason for pausing it, or how the last run went.
+    private var lastResultLine: String {
+        if isRunning { return "Running…" }
+        let heldActions = heldActionStore.actions(ofAutomationWithID: automation.id)
+        let waitingCount = heldActions.filter { $0.state == .waiting }.count
+        if waitingCount > 0 { return waitingCount == 1 ? "1 action needs your OK" : "\(waitingCount) actions need your OK" }
+        if let unansweredState = heldActions.first?.state { return unansweredState.statusText }
+        if JobListPolicy.wasPausedByWisp(automation), let pausedReason = automation.pausedReason { return pausedReason }
+        let lastAnswer = heldActionStore.results(ofAutomationWithID: automation.id).max { $0.resolvedAt < $1.resolvedAt }
+        let lastEvent = JobListPolicy.lastEvent(
+            of: automation,
+            recordsNewestFirst: runHistoryStore.records(forAutomationID: automation.id),
+            lastAnswerAt: lastAnswer?.resolvedAt
+        )
+        switch lastEvent {
+        case .neverRan:
+            return "Hasn't run yet"
+        case .ran(let date):
+            return "Last run \(AutomationDisplayText.midSentence(AutomationDisplayText.agoText(date)))"
+        case .finished(let record):
+            return "\(AutomationDisplayText.agoText(record.finishedAt ?? record.startedAt)) · \(AutomationDisplayText.outcomeText(record.outcome))"
+        case .answeredApproval:
+            return lastAnswer.map(AutomationDisplayText.answeredApprovalLine) ?? "Hasn't run yet"
+        }
+    }
+
+    // MARK: - Details
+
+    private var detailRows: some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 6) {
+            detailRow("Does", AutomationDisplayText.actionDetail(automation.action))
+            detailRow("When", AutomationDisplayText.triggerSummary(automation.trigger))
+            detailRow("Uses", AutomationDisplayText.sourceSummary(automation.source))
+            if case .askBuddy = automation.action {
+                let settings = AutomationSettingsResolver.resolve(
+                    automation.settings,
+                    buddy: automation.buddyID.flatMap { buddyStore.buddy(withID: $0) }
+                )
+                detailRow("Model", AutomationDisplayText.modelSummary(settings))
+                detailRow("Tools", BuddyToolAccessPolicy.summary(of: settings.toolAccess))
+                if let filesSummary = AutomationDisplayText.filesSummary(automation.settings) { detailRow("Files", filesSummary) }
+                detailRow("May do", AutomationDisplayText.approvalLevelTitle(AutomationSettingsResolver.approvalLevel(of: automation)))
             }
-            Text("From \(AutomationDisplayText.sourceSummary(automation.source)) · to \(AutomationDisplayText.outputsSummary(automation.outputs)) · tell me: \(AutomationDisplayText.notifyTitle(automation.notify).lowercased())")
-                .font(WispFont.caption)
+            detailRow("Then", AutomationDisplayText.outputsList(automation.outputs))
+            detailRow("Tells you", AutomationDisplayText.notifyTitle(automation.notify))
+        }
+    }
+
+    private func detailRow(_ label: String, _ value: String) -> some View {
+        GridRow {
+            Text(label)
                 .foregroundStyle(WispColor.textTertiary)
+                .gridColumnAlignment(.leading)
+            Text(value)
+                .foregroundStyle(WispColor.textSecondary)
+                .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .font(WispFont.callout)
+        .accessibilityElement(children: .combine)
     }
 }

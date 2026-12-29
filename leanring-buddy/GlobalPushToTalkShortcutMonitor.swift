@@ -7,6 +7,11 @@
 //  tap reliably sees modifier-only chords such as ctrl + option while another
 //  app is frontmost.
 //
+//  A listen-only tap can't stop a key from reaching that app, so ⌃⌥D also typed
+//  a stray character there. A second tap, on only while the chord is held,
+//  takes the letters Wisp uses. It is off the rest of the time so ordinary
+//  typing never waits for Wisp.
+//
 
 import AppKit
 import Combine
@@ -41,6 +46,28 @@ final class GlobalPushToTalkShortcutMonitor: ObservableObject {
     /// quick menu around the pointer. Another gesture layered on the hold.
     let radialMenuShortcutPublisher = PassthroughSubject<Void, Never>()
 
+    /// Fires when P is pressed while the Talk chord is held — ⌃⌥P proofreads the
+    /// text selected in the frontmost app. Another gesture layered on the hold.
+    let proofreadShortcutPublisher = PassthroughSubject<Void, Never>()
+
+    /// Fires when U is pressed while the Talk chord is held — ⌃⌥U summarizes the
+    /// document in the frontmost window. Another gesture layered on the hold.
+    let summarizeShortcutPublisher = PassthroughSubject<Void, Never>()
+
+    /// Fires when D is pressed while the Talk chord is held — ⌃⌥D drafts a reply
+    /// in the focused reply box. Another gesture layered on the hold.
+    let draftReplyShortcutPublisher = PassthroughSubject<Void, Never>()
+
+    /// The key pressed with the Talk chord to draft a reply (ANSI D). Fixed for now.
+    nonisolated(unsafe) static var draftReplyKeyCode: UInt16 = 2
+
+    /// The key pressed with the Talk chord to summarize the window (ANSI U). Fixed for now.
+    nonisolated(unsafe) static var summarizeKeyCode: UInt16 = 32
+
+    /// The key pressed with the Talk chord to proofread the selection (ANSI P).
+    /// Fixed for now; a letter already bound to Ask, Save or the radial menu stays theirs.
+    nonisolated(unsafe) static var proofreadKeyCode: UInt16 = 35
+
     /// The key pressed with the Talk chord for the radial quick menu (ANSI R).
     nonisolated(unsafe) static var radialMenuKeyCode: UInt16 = 15
 
@@ -69,11 +96,18 @@ final class GlobalPushToTalkShortcutMonitor: ObservableObject {
 
     private var globalEventTap: CFMachPort?
     private var globalEventTapRunLoopSource: CFRunLoopSource?
+    private var chordLetterTap: CFMachPort?
+    private var chordLetterTapRunLoopSource: CFRunLoopSource?
     /// Mutated exclusively from the CGEvent tap callback, which runs on
     /// `CFRunLoopGetMain()` and therefore always executes on the main thread.
     /// Published so the overlay can hide immediately on key release without
     /// waiting for the async dictation state pipeline to catch up.
-    @Published private(set) var isShortcutCurrentlyPressed = false
+    @Published private(set) var isShortcutCurrentlyPressed = false {
+        didSet {
+            guard let chordLetterTap else { return }
+            CGEvent.tapEnable(tap: chordLetterTap, enable: isShortcutCurrentlyPressed)
+        }
+    }
 
     /// Which mode the current hold started in.
     ///
@@ -146,10 +180,51 @@ final class GlobalPushToTalkShortcutMonitor: ObservableObject {
 
         CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
+        startChordLetterTap()
+    }
+
+    /// Without it (no Accessibility permission) the shortcuts still work; the letter just also reaches the app.
+    private func startChordLetterTap() {
+        let tapCallback: CGEventTapCallBack = { _, eventType, event, userInfo in
+            guard let userInfo else { return Unmanaged.passUnretained(event) }
+            let monitor = Unmanaged<GlobalPushToTalkShortcutMonitor>.fromOpaque(userInfo).takeUnretainedValue()
+            return monitor.handleChordLetterTap(eventType: eventType, event: event)
+        }
+
+        // At the tail, so the listen-only tap has already seen the key.
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .tailAppendEventTap,
+            options: .defaultTap,
+            eventsOfInterest: CGEventMask(1) << CGEventType.keyDown.rawValue,
+            callback: tapCallback,
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else {
+            print("⚠️ Global push-to-talk: couldn't create the chord letter tap")
+            return
+        }
+        CGEvent.tapEnable(tap: tap, enable: false)
+
+        guard let runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CFMachPortInvalidate(tap)
+            return
+        }
+        chordLetterTap = tap
+        chordLetterTapRunLoopSource = runLoopSource
+        CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
     }
 
     func stop() {
         isShortcutCurrentlyPressed = false
+
+        if let runLoopSource = chordLetterTapRunLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+            chordLetterTapRunLoopSource = nil
+        }
+        if let tap = chordLetterTap {
+            CFMachPortInvalidate(tap)
+            chordLetterTap = nil
+        }
 
         if let runLoopSource = globalEventTapRunLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
@@ -164,7 +239,32 @@ final class GlobalPushToTalkShortcutMonitor: ObservableObject {
 
     // MARK: - Event handling
 
-    private func handleGlobalEventTap(
+    /// Nil keeps the key from the app underneath.
+    func handleChordLetterTap(eventType: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        if eventType == .tapDisabledByTimeout || eventType == .tapDisabledByUserInput {
+            if let chordLetterTap, isShortcutCurrentlyPressed {
+                CGEvent.tapEnable(tap: chordLetterTap, enable: true)
+            }
+            return Unmanaged.passUnretained(event)
+        }
+        return isChordLetter(eventType: eventType, event: event) ? nil : Unmanaged.passUnretained(event)
+    }
+
+    /// Letters only: digits may have no routine, and other apps use ⌃⌥ with the arrows. With ⌘ too the key
+    /// is another app's shortcut. The modifiers are checked on the event itself, so a missed release can
+    /// never swallow ordinary typing.
+    private func isChordLetter(eventType: CGEventType, event: CGEvent) -> Bool {
+        guard eventType == .keyDown, isShortcutCurrentlyPressed, activeInvocationMode == .assistant,
+              !event.flags.contains(.maskCommand),
+              !event.flags.isDisjoint(with: [.maskControl, .maskAlternate, .maskSecondaryFn]) else { return false }
+        let letterKeyCodes = [
+            Self.askAboutPartKeyCode, Self.saveWorkedSolutionKeyCode, Self.radialMenuKeyCode,
+            Self.proofreadKeyCode, Self.summarizeKeyCode, Self.draftReplyKeyCode,
+        ]
+        return letterKeyCodes.contains(UInt16(event.getIntegerValueField(.keyboardEventKeycode)))
+    }
+
+    func handleGlobalEventTap(
         eventType: CGEventType,
         event: CGEvent
     ) -> Unmanaged<CGEvent>? {
@@ -256,6 +356,15 @@ final class GlobalPushToTalkShortcutMonitor: ObservableObject {
             // A letter already bound to Ask or Save stays theirs (checked above).
             didFireRoutineShortcutDuringCurrentHold = true
             radialMenuShortcutPublisher.send()
+        } else if keyCode == Self.proofreadKeyCode {
+            didFireRoutineShortcutDuringCurrentHold = true
+            proofreadShortcutPublisher.send()
+        } else if keyCode == Self.summarizeKeyCode {
+            didFireRoutineShortcutDuringCurrentHold = true
+            summarizeShortcutPublisher.send()
+        } else if keyCode == Self.draftReplyKeyCode {
+            didFireRoutineShortcutDuringCurrentHold = true
+            draftReplyShortcutPublisher.send()
         }
     }
 

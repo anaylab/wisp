@@ -48,7 +48,7 @@ struct BuddyToolsView: View {
     private var availableGroups: [BuddyToolGroup] {
         let registeredToolNames = toolRegistry.toolNames
         return BuddyToolGroup.allCases.filter { group in
-            if group == .delegation { return buddyStore.buddies.count > 1 }
+            if group == .delegation { return buddyStore.shownBuddies.count > 1 }
             return registeredToolNames.contains { BuddyToolGroup.group(forToolNamed: $0) == group }
         }
     }

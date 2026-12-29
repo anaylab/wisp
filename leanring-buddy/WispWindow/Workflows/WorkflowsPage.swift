@@ -128,7 +128,7 @@ struct WorkflowsPage: View {
     private var emptyState: some View {
         VStack(spacing: 12) {
             Text("No workflows yet").font(.system(size: 14, weight: .semibold)).foregroundStyle(WispColor.textPrimary)
-            Text("A workflow chains triggers, buddies and outputs on a canvas.")
+            Text("A workflow chains triggers, \(WispBuddiesPreference.isHiddenNow ? "questions for Wisp" : "buddies") and outputs on a canvas.")
                 .font(.system(size: 12.5)).foregroundStyle(WispColor.textSecondary)
             Button { createWorkflow() } label: { Label("New workflow", systemImage: "plus") }
                 .buttonStyle(WispPillButtonStyle()).pointerCursor()

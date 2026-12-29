@@ -12,6 +12,7 @@
 //  draft leaves the Mac, so neither path asks for confirmation.
 //
 
+import AppKit
 import Foundation
 
 enum EmailToolNames {
@@ -49,7 +50,20 @@ enum EmailDraftWriter {
 
         // Read before the composer opens, so the read is of the user's work
         // (Wisp's own windows are excluded from capture anyway).
-        let screenText = emailDraftRequest.refersToScreen ? await readScreenText() : nil
+        let isReplyToSender = emailDraftRequest.isReply && emailDraftRequest.recipientPhrase == nil
+        async let openMailMessages = isReplyToSender ? readOpenMailMessages() : nil
+        async let windowBeingRead = emailDraftRequest.isReply ? readExactWindowText() : (text: "", addressLines: [])
+        let screenText = emailDraftRequest.refersToScreen ? await readScreenText(request: transcript) : nil
+        let exactWindow = await windowBeingRead
+        if let openMailMessages = await openMailMessages,
+           let replyTarget = MailReplyTarget.pick(
+               fromScriptOutput: openMailMessages, windowText: exactWindow.text, ownAddresses: await ownEmailAddresses()
+           ) {
+            initialDraftFields.toField = replyTarget.toField
+            recipientDisplayName = replyTarget.senderName
+        }
+        let needsReplyAddress = isReplyToSender && initialDraftFields.toField.isEmpty
+        let exactAddressLines = needsReplyAddress ? exactWindow.addressLines : []
 
         let composerController = EmailComposerWindowController.shared
         let composerModel = composerController.open(
@@ -73,19 +87,24 @@ enum EmailDraftWriter {
                         recipientDisplayName: recipientDisplayName ?? emailDraftRequest.recipientPhrase,
                         isAddressedToUser: emailDraftRequest.isAddressedToUser,
                         screenText: screenText,
+                        exactWindowText: exactWindow.text,
+                        exactAddressLines: exactAddressLines,
                         isReply: emailDraftRequest.isReply
                     )
                     guard !Task.isCancelled else { return }
-                    // An address the model "read" off the screen is kept only
-                    // if it is really there — never one it made up.
-                    let toAddressFromScreen = writtenDraft.toAddress.flatMap { modelAddress in
-                        (screenText ?? "").localizedCaseInsensitiveContains(modelAddress) ? modelAddress : nil
+                    // Kept only if the app itself has that address on show: never one the model
+                    // made up, or one misread from a picture, which could belong to a stranger.
+                    let toAddressFromScreen = writtenDraft.toAddress.flatMap {
+                        EmailAddressList.address($0, writtenIn: exactAddressLines)
                     }
                     composerModel.fillWrittenDraft(
                         subject: writtenDraft.subject,
                         body: writtenDraft.body,
                         toAddressFromScreen: toAddressFromScreen
                     )
+                    if needsReplyAddress, composerModel.draftFields.toField.trimmingCharacters(in: .whitespaces).isEmpty {
+                        composerModel.noticeText = "I couldn't read the sender's address, so add who it's to."
+                    }
                     onDraftWritten(nil)
                 } catch is CancellationError {
                     return
@@ -151,9 +170,13 @@ enum EmailDraftWriter {
 
     // MARK: - Screen
 
-    private static func readScreenText() async -> String? {
-        guard let screenCaptures = try? await CompanionScreenCaptureUtility.captureAllScreensAsJPEG(),
-              let screenTextSnapshot = await ScreenTextRecognizer.shared.snapshot(
+    private static func readScreenText(request: String) async -> String? {
+        guard let allCaptures = try? await CompanionScreenCaptureUtility.captureAllScreensAsJPEG() else { return nil }
+        // "This email" is on the display in use; the rest stays out of what a cloud model reads.
+        let screenCaptures = CompanionScreenCaptureUtility.onlyDisplayInUse(
+            allCaptures, question: request, frontWindowFrame: CompanionScreenCaptureUtility.frontWindowFrame()
+        )
+        guard let screenTextSnapshot = await ScreenTextRecognizer.shared.snapshot(
                 for: screenCaptures,
                 waitingAtMost: ScreenTextRecognizer.toolWaitBudgetSeconds,
                 maximumLineCount: AgentToolRegistry.readScreenTextMaximumLineCount,
@@ -163,6 +186,39 @@ enum EmailDraftWriter {
         }
         return screenTextSnapshot.plainText()
     }
+
+    /// The front window's text exactly as the app has it, and its lines that hold an email address (without
+    /// the user's own: a reply isn't to them). Both empty when the app doesn't share its text.
+    private static func readExactWindowText() async -> (text: String, addressLines: [String]) {
+        guard let application = AccessibilityElementSnapshotter.applicationInUse() else { return ("", []) }
+        // Twice: a web view, which Mail shows messages in, only prepares its text once something has asked for it.
+        _ = await AccessibilityElementSnapshotter.exactVisibleText(processIdentifier: application.processIdentifier)
+        try? await Task.sleep(for: .milliseconds(500))
+        var texts = await AccessibilityElementSnapshotter.exactVisibleText(processIdentifier: application.processIdentifier)
+        // Chrome often shares only its toolbar that way; the page itself has the rest.
+        if let bundleIdentifier = application.bundleIdentifier,
+           AccessibilityElementSnapshotter.domHandledBrowserBundleIdentifiers.contains(bundleIdentifier),
+           let page = try? AppleScriptBrowserController().snapshot(maximumTextCharacters: pageTextLimit, elementLimit: 1) {
+            texts.append(page.text.count < pageTextLimit ? page.text : page.text + "…")
+        }
+        return (
+            texts.joined(separator: "\n"),
+            EmailAddressList.lines(holdingAddressesIn: texts, ownAddresses: await ownEmailAddresses())
+        )
+    }
+
+    private static func ownEmailAddresses() async -> [String] {
+        (await ContactsDirectory.shared.meCard(asksForAccess: false))?.emailHandles.map(\.value) ?? []
+    }
+
+    /// What Mail says is open, when Mail is the app in use. Nil when it isn't, or when Mail doesn't answer
+    /// or isn't allowed to: the addresses in the window are used then.
+    private static func readOpenMailMessages() async -> String? {
+        guard AccessibilityElementSnapshotter.applicationInUse()?.bundleIdentifier == MailInboxReader.mailBundleIdentifier else { return nil }
+        return try? await MailInboxReader.openMessages()
+    }
+
+    private static let pageTextLimit = 20_000
 
     // MARK: - Model
 
@@ -175,6 +231,8 @@ enum EmailDraftWriter {
         recipientDisplayName: String?,
         isAddressedToUser: Bool,
         screenText: String?,
+        exactWindowText: String,
+        exactAddressLines: [String],
         isReply: Bool
     ) async throws -> EmailDraftReplyParser.ParsedDraft {
         // The first name on the user's own Contacts card. Not the Mac account's
@@ -182,12 +240,16 @@ enum EmailDraftWriter {
         let meCard = await ContactsDirectory.shared.meCard(asksForAccess: false)
         let senderFirstName = meCard.map { $0.givenName.isEmpty ? $0.nickname : $0.givenName }
         let draftRequest = ModelRequest(
-            systemPrompt: EmailDraftPrompt.systemPrompt(senderFirstName: senderFirstName, isReply: isReply),
+            systemPrompt: EmailDraftPrompt.systemPrompt(
+                senderFirstName: senderFirstName, isReply: isReply, offersReplyAddresses: !exactAddressLines.isEmpty
+            ),
             messages: [BuddyChatMessage(role: .user, text: EmailDraftPrompt.userMessage(
                 request: transcript,
                 recipientDisplayName: recipientDisplayName,
                 isAddressedToUser: isAddressedToUser,
-                screenText: screenText
+                screenText: screenText,
+                exactWindowText: exactWindowText,
+                exactAddressLines: exactAddressLines
             ))],
             maxOutputTokens: 700,
             temperature: 0.4

@@ -74,6 +74,53 @@ nonisolated enum AutomationDisplayText {
         }
     }
 
+    // MARK: - Action
+
+    /// "Claude Haiku 4.5", or "Same as Wisp · Local (Ollama)".
+    @MainActor
+    static func modelSummary(_ settings: ResolvedAutomationSettings) -> String {
+        if settings.modelProblem != nil { return "Not available" }
+        return settings.modelChoice?.displayName ?? "Same as Wisp · \(BuddyChatProviderSelection.current.displayName)"
+    }
+
+    static func approvalLevelTitle(_ level: AutomationApprovalLevel) -> String {
+        level == .readOnly ? "Only read" : "Ask me"
+    }
+
+    @MainActor static func heldActionTitle(toolName: String) -> String {
+        toolName == MessagingToolNames.sendIMessage ? "Text message" : "Reminder"
+    }
+
+    @MainActor static func heldActionResultText(_ result: HeldActionResult) -> String {
+        switch result.outcome {
+        case .done: return result.toolName == MessagingToolNames.sendIMessage ? "Sent" : "Added"
+        case .declined: return "You said no"
+        case .expired: return "Expired before you answered"
+        case .refused: return ["Not done", result.detail].compactMap { $0 }.joined(separator: ". ")
+        case .failed:
+            let failureText = ["Didn't work", result.detail].compactMap { $0 }.joined(separator: ": ")
+            // Messages can time out after it has already sent.
+            return result.toolName == MessagingToolNames.sendIMessage ? failureText + " Check Messages before trying again." : failureText
+        case .unknown: return "May have happened"
+        }
+    }
+
+    /// "5 min ago · Text message: Sent".
+    @MainActor static func answeredApprovalLine(_ result: HeldActionResult) -> String {
+        "\(agoText(result.resolvedAt)) · \(heldActionTitle(toolName: result.toolName)): \(heldActionResultText(result))"
+    }
+
+    /// What the job does: the user's own instruction, or a plain description of a built-in one.
+    static func actionDetail(_ action: AutomationAction) -> String {
+        switch action {
+        case .syncCanvas: return "Checks your Canvas feed and keeps the Wisp calendar in step. No model involved."
+        case .buildDailyChecklist: return "Builds today's tick-off list in Reminders. No model involved."
+        case .proposeStudyBlocks: return "Finds free time for study blocks and asks before booking any."
+        case .replayLearnedShortcut: return "Replays a shortcut you saved, with the values it was saved with. No model involved."
+        case .askBuddy(let instruction): return instruction
+        }
+    }
+
     // MARK: - Outputs
 
     static func outputTitle(_ output: AutomationOutput) -> String {
@@ -89,10 +136,27 @@ nonisolated enum AutomationDisplayText {
         }
     }
 
+    /// A buddy's chat isn't a place while Buddies are hidden.
+    private static func shown(_ outputs: [AutomationOutput]) -> [AutomationOutput] {
+        WispBuddiesPreference.isHiddenNow ? outputs.filter { $0 != .buddyThreadMessage } : outputs
+    }
+
     static func outputsSummary(_ outputs: [AutomationOutput]) -> String {
+        let outputs = shown(outputs)
         guard let firstOutput = outputs.first else { return "Nowhere yet" }
         if outputs.count == 1 { return outputTitle(firstOutput) }
         return "\(outputTitle(firstOutput)) + \(outputs.count - 1) more"
+    }
+
+    /// Every place the result goes.
+    static func outputsList(_ outputs: [AutomationOutput]) -> String {
+        shown(outputs).isEmpty ? "Nowhere yet" : shown(outputs).map(outputTitle).joined(separator: ", ")
+    }
+
+    /// The files the job may read; nil when it was given none, or they are gone.
+    @MainActor static func filesSummary(_ settings: AutomationJobSettings?) -> String? {
+        let fileNames = settings?.filesBuddyID.map { BuddyFileLibrary.shared.attachments(ofBuddyWithID: $0).map(\.fileName) } ?? []
+        return fileNames.isEmpty ? nil : fileNames.joined(separator: ", ")
     }
 
     // MARK: - Notify
@@ -161,6 +225,11 @@ nonisolated enum AutomationDisplayText {
             return "\(date.formatted(.dateTime.weekday(.abbreviated))) \(timeText)"
         }
         return "\(date.formatted(.dateTime.month(.abbreviated).day())), \(timeText)"
+    }
+
+    /// "Just now" and "Tomorrow 9:00 AM" inside a sentence; "Fri" keeps its capital.
+    static func midSentence(_ text: String) -> String {
+        ["Just now", "Today", "Tomorrow", "Yesterday"].contains { text.hasPrefix($0) } ? text.prefix(1).lowercased() + text.dropFirst() : text
     }
 
     /// "2 min ago", "3 hr ago", "Yesterday".

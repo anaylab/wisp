@@ -20,13 +20,20 @@ import UserNotifications
 extension AutomationEngine {
     /// Wires the live adapters. Called once from `CompanionManager.start()`.
     func configureLive(companionManager: CompanionManager) {
-        // An automation saved without an owner belongs to the day's buddy, else the Planner.
-        AutomationStore.shared.defaultBuddyIDProvider = {
-            BuddyStore.shared.dayBuddy(on: Date())?.id
-                ?? BuddyStore.shared.buddy(withID: StarterBuddyDefinition.plannerBuddyID)?.id
+        AutomationStore.shared.buddySettingsProvider = { buddyID in
+            BuddyStore.shared.buddy(withID: buddyID).map(AutomationSettingsResolver.settings(ofBuddy:))
         }
+        let copySettingsFromBuddies: () -> Void = {
+            AutomationSettingsCopier.copyIfNeeded(
+                automationStore: .shared, buddyStore: .shared, buddyMemory: .shared, jobNotes: AutomationNotes.store
+            )
+        }
+        BuddyStore.shared.willDeleteBuddy = copySettingsFromBuddies
         setDependencies(LiveAutomationDependencies(companionManager: companionManager))
-        migrationHook = { AutomationMigrationRunner.migrateIfNeeded() }
+        migrationHook = {
+            AutomationMigrationRunner.migrateIfNeeded()
+            copySettingsFromBuddies()
+        }
         // Started on the next main-actor turn: `CompanionManager.start()` has not finished
         // wiring `ScreenWatcherStore.onWatcherEnded` yet, and the screen-text watches chain onto it.
         Task { @MainActor [weak self] in self?.start() }
@@ -93,7 +100,7 @@ actor AutomationRemindersWriter {
             reminder.calendar = targetList
             reminder.title = title
             reminder.dueDateComponents = todayComponents
-            reminder.notes = "Added by a Wisp automation."
+            reminder.notes = "Added by a Wisp job."
             do {
                 try eventStore.save(reminder, commit: false)
                 addedCount += 1
@@ -133,16 +140,53 @@ final class LiveAutomationDependencies: AutomationEngineDependencies {
 
     // MARK: Buddies and the model
 
-    /// Always a descriptor: with no buddy (or a deleted one) the run uses Wisp's own model, and
-    /// whether that model is a cloud one still decides what data it may be given.
-    func buddyDescriptor(forBuddyID buddyID: UUID?) -> AutomationBuddyDescriptor? {
-        let buddy = buddyID.flatMap { BuddyStore.shared.buddy(withID: $0) }
+    /// Always a descriptor: with no buddy (or a deleted one) the run is Wisp's, and whether the
+    /// job's model is a cloud one still decides what data it may be given.
+    func buddyDescriptor(for automation: Automation) -> AutomationBuddyDescriptor? {
+        let owner = automation.buddyID.flatMap { BuddyStore.shared.buddy(withID: $0) }
+        let settings = AutomationSettingsResolver.resolve(automation.settings, buddy: owner)
+        let wispProvider = BuddyChatProviderSelection.current
+        let cloudProvider = settings.cloudProvider(wispProvider: wispProvider)
+        // Settings may still come from the buddy (a job saved before it had its own), but while
+        // Buddies are hidden nothing else does. Hiding them paused the jobs of a hidden buddy, so
+        // one the user switched back on runs.
+        let buddy = WispBuddiesPreference.isHiddenNow ? nil : owner
         return AutomationBuddyDescriptor(
             id: buddy?.id ?? UUID(uuidString: "00000000-0000-0000-0000-000000000000")!,
             name: buddy?.name ?? "Wisp",
-            sendsDataOffThisMachine: companionManager?.automationRunSendsDataOffThisMachine(buddy: buddy) ?? true,
-            isHidden: buddy?.isHiddenInList ?? false
+            sendsDataOffThisMachine: companionManager?.automationRunSendsDataOffThisMachine(settings: settings) ?? true,
+            isHidden: buddy?.isHiddenInList ?? false,
+            providerID: cloudProvider?.rawValue,
+            providerName: cloudProvider?.displayName,
+            continuesBuddyThread: AutomationSettingsResolver.continuesBuddyThread(
+                outputs: automation.outputs, settings: settings, buddy: buddy, wispProvider: wispProvider
+            ),
+            modelProblem: settings.modelProblem
         )
+    }
+
+    func notes(for automation: Automation) -> [String] {
+        MemoryIndex.factsFittingBudget(AutomationNotes.store.facts(ofBuddyWithID: automation.id))
+    }
+
+    func canSaveForApproval(_ automation: Automation) -> Bool {
+        HeldActionPolicy.toolNamesThatCanWait.contains { toolName in
+            HeldActionRules.problem(automationID: automation.id, toolName: toolName) == nil
+        }
+    }
+
+    func waitingApprovalCount(ofRunWithID runID: UUID) -> Int {
+        HeldActionStore.shared.actions.filter { $0.runID == runID && $0.state == .waiting }.count
+    }
+
+    func deleteHeldActions(ofAutomationWithID automationID: UUID) {
+        HeldActionStore.shared.deleteAll(ofAutomationWithID: automationID)
+    }
+
+    func removeExpiredHeldActions() { HeldActionStore.shared.removeExpired() }
+
+    func deleteNotes(ofAutomationWithID automationID: UUID) {
+        AutomationNotes.store.deleteMemory(ofBuddyWithID: automationID)
     }
 
     func canStartModelRun(for buddy: AutomationBuddyDescriptor?) -> Bool {
@@ -169,6 +213,7 @@ final class LiveAutomationDependencies: AutomationEngineDependencies {
             buddy: buddy,
             resolvedInstruction: request.prompt,
             isUnattended: request.isUnattended,
+            runID: request.runID,
             onSucceeded: { _, answerText in answerFromCallback = answerText }
         ) else { return .couldNotStart }
 
@@ -444,6 +489,7 @@ final class LiveAutomationDependencies: AutomationEngineDependencies {
     }
 
     func fileMessageInBuddyThread(buddyID: UUID, automationName: String, text: String) {
+        guard !WispBuddiesPreference.isHiddenNow else { return }
         let threadStore = BuddyThreadStore.shared
         let exchangeTaskID = UUID()
         threadStore.beginExchange(forBuddyWithID: buddyID, taskID: exchangeTaskID, origin: .job, userText: automationName)
@@ -509,6 +555,10 @@ final class LiveAutomationDependencies: AutomationEngineDependencies {
         case .buildDailyChecklist: JobsEngine.shared.isDailyChecklistEnabled = isOn
         case .askBuddy, .proposeStudyBlocks, .replayLearnedShortcut: break
         }
+    }
+
+    func turnOffBuddySchedule(buddyID: UUID) {
+        BuddyStore.shared.turnOffScheduleOfDeletedJob(ofBuddyWithID: buddyID)
     }
 
     func nextJobsRunDate(for action: AutomationAction, after date: Date) -> Date? {

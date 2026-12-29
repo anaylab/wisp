@@ -14,7 +14,7 @@ import ScreenCaptureKit
 /// One captured display, ready to attach to a model request.
 struct CompanionScreenCapture {
     let imageData: Data
-    let label: String
+    var label: String
     let isCursorScreen: Bool
     let displayWidthInPoints: Int
     let displayHeightInPoints: Int
@@ -136,6 +136,47 @@ enum CompanionScreenCaptureUtility {
         }
 
         return captures
+    }
+
+    // MARK: - The display in use
+
+    /// `captures` cut down to the display the question is about, or all of them when the user named another one.
+    static func onlyDisplayInUse(
+        _ captures: [CompanionScreenCapture],
+        question: String,
+        frontWindowFrame: CGRect?,
+        selectedDisplayFrame: CGRect? = nil,
+        goesByPointer: Bool = false
+    ) -> [CompanionScreenCapture] {
+        guard captures.count > 1, !DisplayInUse.asksAboutOtherDisplays(question) else { return captures }
+        var chosenCapture = captures[DisplayInUse.index(
+            displayFrames: captures.map(\.displayFrame),
+            pointerDisplayIndex: captures.firstIndex(where: \.isCursorScreen),
+            frontWindowFrame: frontWindowFrame,
+            selectedDisplayFrame: selectedDisplayFrame,
+            goesByPointer: goesByPointer
+        )]
+        chosenCapture.label = DisplayInUse.label(leavingOut: captures.count - 1)
+        return [chosenCapture]
+    }
+
+    /// The front window of the app the user is in (not Wisp), in AppKit coordinates.
+    static func frontWindowFrame() -> CGRect? {
+        guard let processID = AccessibilityElementSnapshotter.applicationInUse()?.processIdentifier,
+              let primaryDisplayHeight = NSScreen.screens.first?.frame.height,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return nil }
+        // Front to back, so the first ordinary window is the one in use. Tiny ones are helpers.
+        for window in windows where window[kCGWindowOwnerPID as String] as? pid_t == processID
+            && window[kCGWindowLayer as String] as? Int == 0 {
+            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds),
+                  frame.width >= 80, frame.height >= 80 else { continue }
+            return AccessibilityElementGeometry.appKitRect(
+                fromAccessibilityRect: frame, primaryDisplayHeight: primaryDisplayHeight
+            )
+        }
+        return nil
     }
 
     // MARK: - Helpers

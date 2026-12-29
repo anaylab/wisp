@@ -72,7 +72,7 @@ final class WispWindowController: NSObject, NSWindowDelegate {
         wispWindow.title = "Wisp"
         wispWindow.titleVisibility = .hidden
         wispWindow.titlebarAppearsTransparent = true
-        wispWindow.minSize = NSSize(width: 780, height: 520)
+        wispWindow.minSize = NSSize(width: 840, height: 520)
         wispWindow.setContentSize(NSSize(width: 1040, height: 700))
         wispWindow.collectionBehavior = [.fullScreenPrimary]
         wispWindow.delegate = self

@@ -214,7 +214,7 @@ struct AgentTab: View {
 
     // MARK: - Announcements
 
-    /// What Wisp brings up without being asked: the morning suggestions banner,
+    /// What Wisp brings up without being asked: the morning suggestions,
     /// and whether it holds back while the user is on a call.
     private var announcementsCard: some View {
         DashboardCard(title: "Announcements") {
@@ -224,21 +224,15 @@ struct AgentTab: View {
                         Text("Morning suggestions")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(DS.Colors.textPrimary)
-                        Text("The first time you're at your Mac each day, the notch offers today's meetings, what's due and your routines. Built on this Mac, no model call.")
+                        Text("Each day a new chat offers today's meetings, what's due and your routines. Built on this Mac.")
                             .font(.system(size: 11))
                             .foregroundStyle(DS.Colors.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                     Button {
-                        // Get Wisp's own surfaces out of the way first (the dashboard,
-                        // as the Today page does, or the notch's settings when this
-                        // page is shown there) so the banner drops onto the user's screen.
-                        if let keyWindow = NSApp.keyWindow, !(keyWindow is NotchPanel) {
-                            keyWindow.performClose(nil)
-                        }
-                        NotificationCenter.default.post(name: .wispCloseNotchWorkspace, object: nil)
-                        MorningBriefingController.shared.presentNow()
+                        MorningBriefingController.shared.buildNow()
+                        WispWindowNavigator.open(.home)
                     } label: {
                         Text("Show now")
                             .font(.system(size: 11, weight: .medium))
@@ -253,11 +247,29 @@ struct AgentTab: View {
                     .buttonStyle(.plain)
                     .disabled(!announcementPreferences.areMorningSuggestionsEnabled)
                     .pointerCursor(isEnabled: announcementPreferences.areMorningSuggestionsEnabled)
-                    .nativeTooltip("Show today's suggestions in the notch")
+                    .nativeTooltip("Open a new chat with today's suggestions")
                     Toggle("", isOn: $announcementPreferences.areMorningSuggestionsEnabled)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .pointerCursor()
+                }
+
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Follow-ups from your notes")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(DS.Colors.textPrimary)
+                        Text("Adds up to three follow-ups the local model finds in your recent Brain notes. Each one must quote your notes word for word, and nothing leaves this Mac. Needs the Brain and morning suggestions on.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(DS.Colors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Toggle("", isOn: $announcementPreferences.areBrainSuggestionsEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .disabled(!announcementPreferences.areMorningSuggestionsEnabled)
+                        .pointerCursor(isEnabled: announcementPreferences.areMorningSuggestionsEnabled)
                 }
 
                 HStack(alignment: .top, spacing: 8) {

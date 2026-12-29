@@ -2,22 +2,17 @@
 //  HomeTab.swift
 //  leanring-buddy
 //
-//  The Wisp window's Today page, laid out as a bento grid of live widgets
+//  The Library's Today page: the day at a glance, as a bento grid of live widgets
 //  (`WispBentoTile`) rather than a column of settings-like cards:
 //
-//  - a hero: the greeting, Wisp's mark moving with what it is doing right now
-//    (with the live transcript or browser step), and the ask bar (a typed
-//    question, or `/` to run a routine),
-//  - "Today": what Wisp did today, counted and drawn hour by hour,
-//  - "Needs you": problems that block Wisp, each with its fix,
+//  - today's checklist, tickable,
 //  - running work with a Stop, ringed by a flowing rim while it runs,
-//  - buddies (bobbing while they work, a dot when they have news), the next
-//    meetings and the brain,
-//  - routines one click away, and recent answers to copy.
+//  - the next scheduled runs, the next meetings and the brain (and buddies while shown),
+//  - routines one click away, recent answers to copy, and what Wisp did today, hour by hour.
 //
-//  Two columns of tiles when there is room, one when the window is narrow.
-//  Anything that runs from here closes the window first, so the screenshot
-//  Wisp takes shows the user's work and not this window. Fully adaptive
+//  Asking and Needs you live on the main page (`ChatPage`, `NeedsYouList`).
+//
+//  Two columns of tiles when there is room, one when the window is narrow. Fully adaptive
 //  (light/dark) via the `WispColor` tokens.
 //
 
@@ -28,32 +23,21 @@ import SwiftUI
 struct HomeTab: View {
     @ObservedObject var taskRegistry: AgentTaskRegistry
     @ObservedObject private var companionManager: CompanionManager
-    @ObservedObject private var bindingStore = ShortcutBindingStore.shared
     @ObservedObject private var routineStore = RoutineStore.shared
-    @ObservedObject private var voiceOutputPreference = VoiceOutputPreference.shared
     @ObservedObject private var brainStore = BrainStore.shared
     @ObservedObject private var brainIngestQueue = BrainIngestQueue.shared
     @ObservedObject private var buddyStore = BuddyStore.shared
+    @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
     @ObservedObject private var jobsEngine = JobsEngine.shared
-    @ObservedObject private var automationEngine = AutomationEngine.shared
+    @ObservedObject private var streakStore = ChecklistStreakStore.shared
     @ObservedObject private var advancedFeatures = WispAdvancedFeaturesPreference.shared
-    @ObservedObject private var finishedWorkInbox = FinishedWorkInbox.shared
 
     /// Moves the Wisp window to another page (e.g. "All routines").
     let onSelectPage: (WispPage) -> Void
 
-    @State private var askBarText = ""
-    @FocusState private var isAskBarFocused: Bool
-    @State private var localServicesHealth = LocalServicesHealth.unknown
     @State private var calendarState: TodayCalendarState = .loading
-    /// Alerts the user dismissed this session, keyed by `NeedsYouAlert.id`.
-    @State private var dismissedAlertIDs: Set<String> = []
-    /// Whether the inbox shows everything instead of its few most pressing items.
-    @State private var isInboxExpanded = false
     /// The recent answer whose Copy button just fired, for its checkmark.
     @State private var recentlyCopiedRecordID: UUID?
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         taskRegistry: AgentTaskRegistry,
@@ -65,7 +49,7 @@ struct HomeTab: View {
         self.onSelectPage = onSelectPage
     }
 
-    /// How often the page re-checks the local services and the calendar while
+    /// How often the page re-reads the calendar while
     /// it is on screen. The loop stops when the page goes away.
     private let refreshIntervalSeconds: UInt64 = 30
 
@@ -75,32 +59,31 @@ struct HomeTab: View {
     @State private var contentWidth: CGFloat = 0
     /// Below this the tiles stack in one column. Matches the widest row of the
     /// wide grid (buddies + up next + brain, with spacing).
-    private let wideGridMinimumWidth: CGFloat = 560
+    private let wideGridMinimumWidth: CGFloat = 720
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: tileSpacing) {
-                if !companionManager.allPermissionsGranted {
-                    setupTile.wispEntrance(order: 0)
-                }
                 // Chosen from the measured width rather than `ViewThatFits`,
-                // which measures the ask bar's text field at its (very wide)
-                // ideal width and so always fell back to one column.
+                // which measures text at its (very wide) ideal width and so always
+                // fell back to one column.
                 if contentWidth >= wideGridMinimumWidth {
                     wideGrid
                 } else {
                     narrowGrid
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { geometry in
-                geometry.size.width
-            } action: { measuredWidth in
-                contentWidth = measuredWidth
-            }
             .padding(.horizontal, WispSpacing.xxl)
             .padding(.vertical, WispSpacing.xl)
             .frame(maxWidth: 1100, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
+        }
+        // The page's own width: measuring the tiles would count their overflow and never drop
+        // back to one column.
+        .onGeometryChange(for: CGFloat.self) { geometry in
+            geometry.size.width - 2 * WispSpacing.xxl
+        } action: { availableWidth in
+            contentWidth = availableWidth
         }
         .task {
             while !Task.isCancelled {
@@ -116,17 +99,15 @@ struct HomeTab: View {
     /// the grid's edges line up.
     private var wideGrid: some View {
         VStack(alignment: .leading, spacing: tileSpacing) {
-            heroTile.wispEntrance(order: 1)
-
             checklistTile.wispEntrance(order: 2)
-            needsYouStrip.wispEntrance(order: 2)
             runningNowTile.wispEntrance(order: 2)
 
             HStack(alignment: .top, spacing: tileSpacing) {
-                // Buddies are first-class; only the Brain tile waits for Advanced.
-                buddiesTile.frame(minWidth: 200)
-                automationNextRunsTile.frame(minWidth: 200)
-                upNextTile.frame(minWidth: 180)
+                if !buddiesPreference.isHidden {
+                    buddiesTile.frame(minWidth: 160)
+                }
+                automationNextRunsTile.frame(minWidth: 160)
+                upNextTile.frame(minWidth: 160)
                 if advancedFeatures.isEnabled {
                     brainTile.frame(width: 150)
                 }
@@ -135,9 +116,9 @@ struct HomeTab: View {
             .wispEntrance(order: 3)
 
             HStack(alignment: .top, spacing: tileSpacing) {
-                routinesTile.frame(minWidth: 270)
-                recentAnswersTile.frame(minWidth: 250)
-                todayTile(fillsRowHeight: true).frame(width: 230)
+                routinesTile.frame(minWidth: 240)
+                recentAnswersTile.frame(minWidth: 220)
+                todayTile(fillsRowHeight: true).frame(width: 210)
             }
             .fixedSize(horizontal: false, vertical: true)
             .wispEntrance(order: 4)
@@ -148,12 +129,12 @@ struct HomeTab: View {
     /// stretch to match each other, here there is nothing to match).
     private var narrowGrid: some View {
         VStack(alignment: .leading, spacing: tileSpacing) {
-            heroTile.wispEntrance(order: 1)
             checklistTile.wispEntrance(order: 2)
-            needsYouStrip.wispEntrance(order: 2)
             runningNowTile.wispEntrance(order: 2)
             todayTile(fillsRowHeight: false).wispEntrance(order: 3)
-            buddiesTile.wispEntrance(order: 3)
+            if !buddiesPreference.isHidden {
+                buddiesTile.wispEntrance(order: 3)
+            }
             automationNextRunsTile.wispEntrance(order: 4)
             upNextTile.wispEntrance(order: 4)
             routinesTile.wispEntrance(order: 4)
@@ -174,12 +155,13 @@ struct HomeTab: View {
 
     // MARK: - Checklist
 
-    /// Today's checklist from the Jobs engine (set up under Buddies → Canvas): Canvas due dates and calendar
-    /// events, tickable here and in the notch, with Reminders as the source of
+    /// Today's checklist from the Jobs engine (set up on the Canvas page): Canvas due dates and calendar
+    /// events, tickable here, with Reminders as the source of
     /// truth. Without one, a single pill leads to Canvas setup.
     private var checklistTile: some View {
         let checklistItems = jobsEngine.todayChecklist
         let completedCount = checklistItems.filter(\.isCompleted).count
+        let isFinished = !checklistItems.isEmpty && completedCount == checklistItems.count
         let maximumVisibleRows = 6
         return WispBentoTile(
             title: "Today's checklist",
@@ -189,12 +171,19 @@ struct HomeTab: View {
                     if checklistItems.isEmpty {
                         WispBentoLink(title: "Canvas") { onSelectPage(.canvas) }
                     } else {
-                        Text("\(completedCount) of \(checklistItems.count)")
+                        Text(isFinished && streakStore.currentStreakDays >= 2
+                             ? "\(streakStore.currentStreakDays)-day streak"
+                             : "\(completedCount) of \(checklistItems.count)")
                             .font(WispFont.caption)
                             .foregroundStyle(WispColor.textSecondary)
                             // Digits roll over when a task is ticked, rather than swapping.
                             .contentTransition(.numericText())
                             .animation(WispMotion.pop, value: completedCount)
+                            .playfulBounce(trigger: streakStore.celebrationTrigger)
+                            .background {
+                                PlayfulBurst(trigger: streakStore.celebrationTrigger, accentColor: WispColor.accentText)
+                                    .frame(width: 80, height: 80)
+                            }
                     }
                 }
             )
@@ -227,7 +216,14 @@ struct HomeTab: View {
                 }
             }
         }
-        .task { await jobsEngine.refreshChecklistCompletion() }
+        .task {
+            streakStore.refreshStreak(today: Date())
+            await jobsEngine.refreshChecklistCompletion()
+        }
+        // Counted once a day, so un-ticking and ticking again doesn't celebrate twice.
+        .onChange(of: isFinished, initial: true) { _, isNowFinished in
+            if isNowFinished { streakStore.recordChecklistFinished(today: Date()) }
+        }
     }
 
     private func checklistRow(_ checklistItem: ChecklistItem) -> some View {
@@ -261,381 +257,9 @@ struct HomeTab: View {
         .accessibilityValue(checklistItem.isCompleted ? "Done" : "Not done")
     }
 
-    // MARK: - Hero
-
-    /// The day's buddy sits on top of one big talk pill, with the
-    /// greeting and how to start beneath it. Typing into the pill asks (or, after a
-    /// "/", runs a routine); holding the talk chord does the same by voice.
-    private var heroTile: some View {
-        let islandState = companionManager.islandState
-        return VStack(spacing: 0) {
-            VoiceLevelReactive(dictationManager: companionManager.buddyDictationManager) { voiceLevel in
-                // The buddy swells a little with your voice, as if leaning in to listen.
-                heroCharacter(islandState: islandState)
-                    .scaleEffect(1 + voiceLevel * 0.09, anchor: .bottom)
-                    .animation(WispMotion.hover, value: voiceLevel)
-            }
-            .frame(height: 104)
-                .zIndex(1)
-                .offset(y: 16)
-
-            talkPill
-
-            VStack(spacing: 8) {
-                Text(greeting)
-                    .font(WispFont.hero)
-                    .foregroundStyle(WispColor.textPrimary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                heroLiveLine
-                voiceModeButton
-            }
-            .padding(.top, 24)
-
-            if isAskBarInRoutineMode {
-                routineMatchesList
-                    .frame(maxWidth: 420)
-                    .padding(.top, 12)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .animation(WispMotion.smooth, value: isAskBarInRoutineMode)
-        .frame(maxWidth: .infinity)
-        .padding(.top, 28)
-        .padding(.bottom, 12)
-    }
-
-    /// The day's buddy, alive on the pill; Wisp's own mark when there are none.
-    @ViewBuilder
-    private func heroCharacter(islandState: WispIslandState) -> some View {
-        if let dayBuddy = buddyStore.dayBuddy(on: Date()) {
-            BuddyCharacter(
-                colorIndex: dayBuddy.colorIndex,
-                size: 92,
-                mood: buddyStore.mood(of: dayBuddy, in: taskRegistry),
-                liveliness: .full,
-                looksAtPointer: true
-            )
-        } else {
-            WispMark(state: islandState.markState, size: 72)
-                .shadow(color: islandState.accent.opacity(islandState.isActive ? 0.5 : 0), radius: 16)
-        }
-    }
-
-    /// Under the state label: what Wisp is hearing or doing, or how to start.
-    @ViewBuilder
-    private var heroLiveLine: some View {
-        if companionManager.voiceState == .listening && !companionManager.liveTranscript.isEmpty {
-            Text("“\(companionManager.liveTranscript)”")
-                .font(WispFont.callout)
-                .foregroundStyle(WispColor.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.head)
-        } else if !companionManager.browserActivityText.isEmpty {
-            Text("Step \(companionManager.browserTaskStepCount) · \(companionManager.browserActivityText)")
-                .font(WispFont.callout)
-                .foregroundStyle(WispColor.textSecondary)
-                .lineLimit(1)
-        } else {
-            HStack(spacing: 4) {
-                Text("Hold")
-                ForEach(bindingStore.primaryHoldChord.keyCapsuleLabels, id: \.self) { keyLabel in
-                    keyCap(keyLabel)
-                }
-                Text("and tell me what to take off your plate")
-            }
-            .font(WispFont.callout)
-            .foregroundStyle(WispColor.textSecondary)
-        }
-    }
-
-    private var voiceModeButton: some View {
-        let isVoiceOn = voiceOutputPreference.isReplySpeechEnabled
-        return Button {
-            withAnimation(WispMotion.island) { voiceOutputPreference.isReplySpeechEnabled.toggle() }
-        } label: {
-            Image(systemName: isVoiceOn ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(isVoiceOn ? WispColor.accentText : WispColor.textSecondary)
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: 32, height: 32)
-                .background(Circle().fill(.background.opacity(0.6)))
-                .overlay(Circle().strokeBorder(WispColor.cardSeparator, lineWidth: 0.5))
-                .contentShape(Circle())
-        }
-        .buttonStyle(WispBentoPressStyle())
-        .pointerCursor()
-        .nativeTooltip(isVoiceOn
-            ? "Voice on: Wisp says a short line out loud. Click for silent mode."
-            : "Silent: replies show in the notch only. Click to have them spoken.")
-    }
-
-    /// The day's buddy greets in its own voice (stable all day, a different
-    /// buddy tomorrow); with no buddies it is the plain time-of-day greeting.
-    private var greeting: String {
-        let currentHour = Calendar.current.component(.hour, from: Date())
-        if let dayBuddy = buddyStore.dayBuddy(on: Date()) {
-            return BuddyStore.greetingLine(for: dayBuddy, hour: currentHour)
-        }
-        return plainTimeOfDayGreeting
-    }
-
-    private var plainTimeOfDayGreeting: String {
-        switch Calendar.current.component(.hour, from: Date()) {
-        case 5..<12: return "Good morning"
-        case 12..<18: return "Good afternoon"
-        default: return "Good evening"
-        }
-    }
-
-    // MARK: - Setup
-
-    /// Until every permission is granted Wisp can't hear or see anything, so
-    /// the checklist leads the page rather than hiding in Settings.
-    private var setupTile: some View {
-        WispBentoTile(
-            title: companionManager.hasEverHadAllPermissions
-                ? "Wisp needs its permissions back"
-                : "Finish setting up Wisp",
-            symbolName: "checklist",
-            tint: WispColor.warningText
-        ) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(companionManager.hasEverHadAllPermissions
-                     ? "Some permissions were turned off. Grant them again to keep using Wisp."
-                     : "Wisp only takes a screenshot while you're asking something, and the models that read it run on this Mac.")
-                    .font(.callout)
-                    .foregroundStyle(WispColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                PermissionsChecklist(companionManager: companionManager)
-            }
-        }
-    }
-
-    // MARK: - Talk pill
-
-    /// One big glowing pill in the theme's accent: tap and type, or start with "/" to
-    /// run a routine. White text on the accent keeps it legible in every theme
-    /// (the theme tests hold that pair to 4.5:1).
-    private var talkPill: some View {
-        HStack(spacing: 10) {
-            Image(systemName: isAskBarInRoutineMode ? "bolt.fill" : "mic.fill")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(WispColor.textOnAccent)
-                .contentTransition(.symbolEffect(.replace))
-            TextField(
-                "",
-                text: $askBarText,
-                prompt: Text(companionManager.voiceState == .listening ? "Listening…" : "Hi, how can I help ^_^?")
-                    .foregroundStyle(WispColor.textOnAccent.opacity(0.92))
-            )
-            .textFieldStyle(.plain)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(WispColor.textOnAccent)
-            .focused($isAskBarFocused)
-            .onSubmit(submitAskBar)
-            if !askBarText.isEmpty {
-                Button(action: submitAskBar) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(WispColor.accentText)
-                        .frame(width: 28, height: 28)
-                        .background(Circle().fill(.white))
-                }
-                .buttonStyle(WispBentoPressStyle())
-                .pointerCursor()
-                .transition(.scale.combined(with: .opacity))
-                .nativeTooltip(isAskBarInRoutineMode ? "Run routine" : "Ask Wisp")
-            }
-        }
-        .padding(.leading, 18)
-        .padding(.trailing, 10)
-        .frame(width: 360, height: 52)
-        .background(talkPillBackground)
-        .background(talkPillAura)
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(isAskBarFocused ? 0.85 : 0.55), .white.opacity(0.08)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1
-                )
-        )
-        .shadow(color: WispColor.accent.opacity(isAskBarFocused ? 0.6 : 0.4), radius: isAskBarFocused ? 22 : 16, y: 5)
-        .scaleEffect(isAskBarFocused && !reduceMotion ? 1.02 : 1)
-        .animation(WispMotion.smooth, value: isAskBarFocused)
-        .animation(WispMotion.island, value: askBarText.isEmpty)
-    }
-
-    /// A soft glow behind the pill that breathes at rest and swells with your voice while
-    /// you talk, so "is it hearing me?" is answered by the pill itself.
-    private var talkPillAura: some View {
-        VoiceLevelReactive(dictationManager: companionManager.buddyDictationManager) { voiceLevel in
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !WispThemeStore.shared.allowsPlayfulMotion)) { timeline in
-                let restingBreath = WispThemeStore.shared.allowsPlayfulMotion
-                    ? 0.5 + 0.5 * sin(timeline.date.timeIntervalSinceReferenceDate * 2 * .pi / 4.5)
-                    : 0.5
-                Capsule(style: .continuous)
-                    .fill(LinearGradient(
-                        colors: [WispColor.accent, WispColor.accentGradientEnd],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    ))
-                    .blur(radius: 22)
-                    .opacity(0.22 + 0.12 * restingBreath + 0.55 * Double(voiceLevel))
-                    .scaleEffect(x: 1.02 + 0.10 * voiceLevel, y: 1.1 + 0.55 * voiceLevel)
-                    .animation(WispMotion.hover, value: voiceLevel)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    /// The pill's body: the accent sliding into the theme's second hue, a soft gloss
-    /// across the top, and (while Playful is on) a slow shine that sweeps across every
-    /// few seconds so the pill reads as alive without ever moving the text.
-    private var talkPillBackground: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !WispThemeStore.shared.allowsPlayfulMotion)) { timeline in
-            let sweepProgress = WispThemeStore.shared.allowsPlayfulMotion
-                ? CGFloat(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 7) / 7)
-                : 0.5
-            Capsule(style: .continuous)
-                .fill(LinearGradient(
-                    colors: [WispColor.accent, WispColor.accentGradientEnd],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                ))
-                .overlay(
-                    Capsule(style: .continuous)
-                        .fill(LinearGradient(
-                            colors: [.white.opacity(0.28), .white.opacity(0)],
-                            startPoint: .top,
-                            endPoint: .center
-                        ))
-                )
-                .overlay(
-                    GeometryReader { proxy in
-                        LinearGradient(
-                            colors: [.white.opacity(0), .white.opacity(0.22), .white.opacity(0)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: proxy.size.width * 0.35)
-                        .offset(x: (sweepProgress * 1.6 - 0.45) * proxy.size.width)
-                    }
-                    .clipShape(Capsule(style: .continuous))
-                )
-        }
-    }
-
-    private var isAskBarInRoutineMode: Bool {
-        askBarText.hasPrefix("/")
-    }
-
-    /// Routines whose name contains what follows the "/" — all of them for a
-    /// bare "/".
-    private var routineMatchesForAskBar: [WispRoutine] {
-        let routineQuery = askBarText.dropFirst().trimmingCharacters(in: .whitespaces)
-        guard !routineQuery.isEmpty else { return routineStore.routines }
-        return routineStore.routines.filter { $0.name.localizedCaseInsensitiveContains(routineQuery) }
-    }
-
-    private var routineMatchesList: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if routineMatchesForAskBar.isEmpty {
-                Text("No routine matches — press Return to ask it as a question instead.")
-                    .font(WispFont.callout)
-                    .foregroundStyle(WispColor.textSecondary)
-                    .padding(8)
-            } else {
-                ForEach(Array(routineMatchesForAskBar.prefix(5).enumerated()), id: \.element.id) { matchIndex, routine in
-                    Button {
-                        askBarText = ""
-                        runOnUsersWork { companionManager.runRoutine(withID: routine.id) }
-                    } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: routine.symbolName)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(WispColor.accentText)
-                                .frame(width: 16)
-                            Text(routine.name)
-                                .font(WispFont.bodyMedium)
-                                .foregroundStyle(WispColor.textPrimary)
-                            Spacer(minLength: 0)
-                            // Return runs the first match.
-                            if matchIndex == 0 {
-                                Text("↩")
-                                    .font(WispFont.caption)
-                                    .foregroundStyle(WispColor.textTertiary)
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(
-                            RoundedRectangle(cornerRadius: WispRadius.medium, style: .continuous)
-                                .fill(matchIndex == 0 ? WispColor.surface2 : .clear)
-                        )
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .pointerCursor()
-                }
-            }
-        }
-        .padding(4)
-        .background(
-            RoundedRectangle(cornerRadius: WispRadius.large, style: .continuous)
-                .fill(.background.opacity(0.85))
-        )
-    }
-
-    private func submitAskBar() {
-        let submittedText = askBarText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !submittedText.isEmpty else { return }
-
-        if isAskBarInRoutineMode, let firstMatchingRoutine = routineMatchesForAskBar.first {
-            askBarText = ""
-            runOnUsersWork { companionManager.runRoutine(withID: firstMatchingRoutine.id) }
-            return
-        }
-
-        // A "/" with no match is asked as a plain question, minus the slash.
-        let question = submittedText.hasPrefix("/") ? String(submittedText.dropFirst()) : submittedText
-        askBarText = ""
-        runOnUsersWork { companionManager.askTypedQuestion(question) }
-    }
-
-    /// Closes the window, then runs `action` once the user's previous app is
-    /// back in front, so the turn's screenshot shows their work.
-    private func runOnUsersWork(_ action: @escaping @MainActor () -> Void) {
-        NSApp.keyWindow?.performClose(nil)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            action()
-        }
-    }
-
-    private func keyCap(_ keyLabel: String) -> some View {
-        Text(keyLabel)
-            .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(WispColor.textSecondary)
-            .padding(.horizontal, 5)
-            .frame(height: 18)
-            .background(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(.background.opacity(0.7))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .strokeBorder(WispColor.borderSubtle, lineWidth: 1)
-            )
-    }
-
     // MARK: - Today
 
-    /// Today's interactive answers, buddy runs and brain changes, plus a bar
+    /// Today's interactive answers, buddy and job runs and brain changes, plus a bar
     /// per hour for the last twelve hours of everything Wisp ran.
     /// `fillsRowHeight`: beside the hero the tile is as tall as the hero, so the
     /// bars sit at its bottom; on its own it keeps its natural height.
@@ -643,7 +267,9 @@ struct HomeTab: View {
         let startOfToday = Calendar.current.startOfDay(for: Date())
         let recordsToday = taskRegistry.records.filter { $0.startedAt >= startOfToday }
         let answersTodayCount = recordsToday.filter { $0.kind == .interactive && $0.status == .succeeded }.count
-        let buddyRunsTodayCount = recordsToday.filter { $0.title.hasPrefix("Buddy · ") }.count
+        let jobRunsTodayCount = recordsToday.filter {
+            $0.title.hasPrefix(AgentTaskRecord.buddyRunTitlePrefix) || $0.title.hasPrefix(AgentTaskRecord.jobRunTitlePrefix)
+        }.count
         let brainChangesTodayCount = brainStore.changeRecords.filter { !$0.isUndone && $0.date >= startOfToday }.count
 
         return WispBentoTile(
@@ -655,7 +281,7 @@ struct HomeTab: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 14) {
                     WispBentoStat(value: answersTodayCount, caption: "answers")
-                    WispBentoStat(value: buddyRunsTodayCount, caption: "buddy runs")
+                    WispBentoStat(value: jobRunsTodayCount, caption: buddiesPreference.isHidden ? "job runs" : "buddy runs")
                     WispBentoStat(value: brainChangesTodayCount, caption: "learned")
                 }
                 if fillsRowHeight {
@@ -691,238 +317,6 @@ struct HomeTab: View {
             bucketCounts[hourlyActivityBucketCount - 1 - hoursAgo] += 1
         }
         return bucketCounts
-    }
-
-    // MARK: - Needs you
-
-    /// One problem blocking Wisp, with the action that fixes it.
-    private struct NeedsYouAlert: Identifiable {
-        let id: String
-        let symbolName: String
-        let title: String
-        let detail: String
-        let actionTitle: String?
-        let action: (() -> Void)?
-        /// Set for an automation's failure or approval request, so dismissing
-        /// the card also tells the engine and it stays gone.
-        var automationAttentionItemID: UUID? = nil
-        /// Where it sorts in the inbox: approvals first, finished results last.
-        var kind: WispInboxKind = .system
-        var occurredAt: Date = .distantPast
-    }
-
-    private var needsYouAlerts: [NeedsYouAlert] {
-        var alerts: [NeedsYouAlert] = []
-
-        if companionManager.isListeningPaused {
-            alerts.append(NeedsYouAlert(
-                id: "listening-paused",
-                symbolName: "pause.circle",
-                title: "Listening is paused",
-                detail: "The talk shortcut is off until you resume.",
-                actionTitle: "Resume",
-                action: { companionManager.setListeningPaused(false) }
-            ))
-        }
-
-        if localServicesHealth.isLocalModelUnreachable {
-            alerts.append(NeedsYouAlert(
-                id: "ollama",
-                symbolName: "cpu",
-                title: "The local model isn't running",
-                detail: "Start Ollama with `ollama serve` in Terminal.",
-                actionTitle: "Copy command",
-                action: {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString("ollama serve", forType: .string)
-                }
-            ))
-        }
-
-        if localServicesHealth.isVoiceServerUnreachable && voiceOutputPreference.isReplySpeechEnabled {
-            alerts.append(NeedsYouAlert(
-                id: "tts",
-                symbolName: "speaker.slash",
-                title: "The voice server isn't running",
-                detail: "Replies show in the notch but won't be spoken.",
-                actionTitle: "Use silent mode",
-                action: { voiceOutputPreference.isReplySpeechEnabled = false }
-            ))
-        }
-
-        if companionManager.pendingToolConfirmation != nil {
-            alerts.append(NeedsYouAlert(
-                id: "confirmation",
-                symbolName: "hand.raised",
-                title: "Wisp is waiting for your ok",
-                detail: "The request is under the notch — allow it or cancel it there.",
-                actionTitle: nil,
-                action: nil,
-                kind: .approval,
-                occurredAt: Date()
-            ))
-        }
-
-        if let recentFailure = mostRecentUnfinishedTask {
-            alerts.append(NeedsYouAlert(
-                id: "failure-\(recentFailure.id.uuidString)",
-                symbolName: "exclamationmark.triangle",
-                title: "Didn't finish: \(recentFailure.title)",
-                detail: failureDetail(for: recentFailure),
-                actionTitle: "See in History",
-                action: { onSelectPage(.timeline) },
-                kind: .failure,
-                occurredAt: recentFailure.finishedAt ?? recentFailure.startedAt
-            ))
-        }
-
-        // Automations that failed, or were declined because they needed an OK
-        // nobody was there to give. The engine decides what belongs here; Today
-        // only renders it.
-        for attentionItem in automationEngine.needsYou {
-            alerts.append(NeedsYouAlert(
-                id: "automation-\(attentionItem.id.uuidString)",
-                symbolName: "exclamationmark.arrow.triangle.2.circlepath",
-                title: attentionItem.title,
-                detail: attentionItem.detail,
-                actionTitle: "Open",
-                action: {
-                    WispWindowRouter.shared.automationIDToOpen = attentionItem.automationID
-                    onSelectPage(.automations)
-                },
-                automationAttentionItemID: attentionItem.id,
-                kind: .failure,
-                occurredAt: attentionItem.occurredAt
-            ))
-        }
-
-        // Work that finished while the user was away. Nothing is wrong, so it sorts last
-        // and goes away once the user has looked at it.
-        for finishedRecord in finishedWorkInbox.unseenRecords(in: taskRegistry) {
-            alerts.append(NeedsYouAlert(
-                id: "finished-\(finishedRecord.id.uuidString)",
-                symbolName: "checkmark.circle",
-                title: "Finished: \(finishedRecord.title)",
-                detail: "Ready to read in History.",
-                actionTitle: "See result",
-                action: {
-                    finishedWorkInbox.markAllSeen()
-                    onSelectPage(.timeline)
-                },
-                kind: .result,
-                occurredAt: finishedRecord.finishedAt ?? finishedRecord.startedAt
-            ))
-        }
-
-        return alerts.filter { !dismissedAlertIDs.contains($0.id) }
-    }
-
-    /// The newest task from the last two hours that failed or was cut off by a
-    /// quit — worth a nudge, where an older one is just history.
-    private var mostRecentUnfinishedTask: AgentTaskRecord? {
-        let oldestRelevantDate = Date().addingTimeInterval(-2 * 60 * 60)
-        return taskRegistry.records.first { record in
-            let didNotFinish: Bool
-            switch record.status {
-            case .failed, .interrupted: didNotFinish = true
-            default: didNotFinish = false
-            }
-            return didNotFinish && (record.finishedAt ?? record.startedAt) >= oldestRelevantDate
-        }
-    }
-
-    private func failureDetail(for record: AgentTaskRecord) -> String {
-        switch record.status {
-        case .failed(let reason): return reason
-        case .interrupted: return "Wisp quit while this was running."
-        default: return ""
-        }
-    }
-
-    @ViewBuilder
-    private var needsYouStrip: some View {
-        let alerts = needsYouAlerts
-        let inboxLayout = WispInboxPolicy.layout(
-            of: alerts.map { WispInboxEntry(id: $0.id, kind: $0.kind, occurredAt: $0.occurredAt) },
-            showsAll: isInboxExpanded
-        )
-        let shownAlerts = inboxLayout.shownIDs.compactMap { shownID in
-            alerts.first { $0.id == shownID }
-        }
-        if !alerts.isEmpty {
-            VStack(alignment: .leading, spacing: tileSpacing) {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 300), spacing: tileSpacing, alignment: .top)],
-                    alignment: .leading,
-                    spacing: tileSpacing
-                ) {
-                    ForEach(shownAlerts) { alert in
-                        needsYouCard(alert)
-                            .transition(.scale(scale: 0.96).combined(with: .opacity))
-                    }
-                }
-                if inboxLayout.hiddenCount > 0 || isInboxExpanded {
-                    Button(isInboxExpanded ? "Show less" : "Show \(inboxLayout.hiddenCount) more") {
-                        withAnimation(WispMotion.island) { isInboxExpanded.toggle() }
-                    }
-                    .buttonStyle(WispPillButtonStyle(isProminent: false))
-                    .controlSize(.small)
-                    .pointerCursor()
-                }
-            }
-            .animation(WispMotion.island, value: shownAlerts.map(\.id))
-        }
-    }
-
-    private func needsYouCard(_ alert: NeedsYouAlert) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: alert.symbolName)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(WispColor.warningText)
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(WispColor.warning.opacity(0.16)))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(alert.title)
-                    .font(WispFont.bodyMedium)
-                    .foregroundStyle(WispColor.textPrimary)
-                    .lineLimit(1)
-                Text(alert.detail)
-                    .font(WispFont.callout)
-                    .foregroundStyle(WispColor.textSecondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 4)
-            if let actionTitle = alert.actionTitle, let action = alert.action {
-                Button(actionTitle, action: action)
-                    .buttonStyle(WispPillButtonStyle(isProminent: false))
-                    .pointerCursor()
-            }
-            Button {
-                withAnimation(WispMotion.island) { _ = dismissedAlertIDs.insert(alert.id) }
-                if let automationAttentionItemID = alert.automationAttentionItemID {
-                    automationEngine.dismissAttentionItem(id: automationAttentionItemID)
-                }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(WispColor.textTertiary)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .pointerCursor()
-            .nativeTooltip("Dismiss")
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: WispBentoMetrics.cornerRadius, style: .continuous)
-                .fill(WispColor.warning.opacity(0.09))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: WispBentoMetrics.cornerRadius, style: .continuous)
-                .strokeBorder(WispColor.warning.opacity(0.3), lineWidth: 1)
-        )
     }
 
     // MARK: - Running now
@@ -1082,7 +476,7 @@ struct HomeTab: View {
     // MARK: - Up next
 
     private var upNextTile: some View {
-        WispBentoTile(title: "Up next", symbolName: "calendar", tint: WispColor.destructiveText) {
+        WispBentoTile(title: "Calendar", symbolName: "calendar", tint: WispColor.destructiveText) {
             switch calendarState {
             case .loading:
                 ProgressView().controlSize(.small)
@@ -1137,7 +531,7 @@ struct HomeTab: View {
                     .font(WispFont.bodyMedium)
                     .foregroundStyle(WispColor.textPrimary)
                     .lineLimit(1)
-                Text(upcomingEventDetail(upcomingEvent))
+                Text(Self.upcomingEventDetail(upcomingEvent))
                     .font(WispFont.callout)
                     .foregroundStyle(isStartingSoon ? WispColor.warningText : WispColor.textSecondary)
                     .lineLimit(1)
@@ -1147,7 +541,7 @@ struct HomeTab: View {
     }
 
     /// "9:30 AM · in 12 min · Zoom", "Tuesday 2:00 PM · Room 4", "All day".
-    private func upcomingEventDetail(_ upcomingEvent: CalendarGlanceEvent) -> String {
+    static func upcomingEventDetail(_ upcomingEvent: CalendarGlanceEvent) -> String {
         var detailParts: [String] = []
         let secondsUntilStart = upcomingEvent.startDate.timeIntervalSinceNow
         if upcomingEvent.isAllDay {
@@ -1253,7 +647,7 @@ struct HomeTab: View {
                         TodayRoutineButton(
                             routine: routine,
                             subtitle: routineTileSubtitle(routine),
-                            onRun: { runOnUsersWork { companionManager.runRoutine(withID: routine.id) } }
+                            onRun: { WispWindowNavigator.runOnUsersWork { companionManager.runRoutine(withID: routine.id) } }
                         )
                     }
                 }
@@ -1268,7 +662,7 @@ struct HomeTab: View {
         if let firstAppName = routine.suggestedAppNames.first {
             return "In \(firstAppName)"
         }
-        return routine.isPinnedInNotch ? "In the notch" : "Click to run"
+        return routine.isPinnedInNotch ? "Always suggested" : "Click to run"
     }
 
     // MARK: - Recent answers
@@ -1325,7 +719,6 @@ struct HomeTab: View {
     // MARK: - Live data
 
     private func refreshLiveData() async {
-        localServicesHealth = await LocalServicesHealth.check()
         await loadCalendar(requestingAccess: false)
     }
 
@@ -1353,52 +746,6 @@ private enum TodayCalendarState {
     case needsAccess
     case accessDenied
     case loaded([CalendarGlanceEvent])
-}
-
-/// Whether the local services Wisp relies on are answering. Only services the
-/// current setup actually uses are checked: the local model only when the
-/// selected provider is local Ollama, the voice server only when the build uses
-/// Chatterbox. Everything here is an HTTP request to `localhost`.
-private struct LocalServicesHealth {
-    var isLocalModelUnreachable: Bool
-    var isVoiceServerUnreachable: Bool
-
-    static let unknown = LocalServicesHealth(isLocalModelUnreachable: false, isVoiceServerUnreachable: false)
-
-    @MainActor
-    static func check() async -> LocalServicesHealth {
-        let isUsingLocalModel = BuddyChatProviderSelection.current == .localOllama
-        let isUsingLocalVoiceServer = AppBundleConfiguration
-            .stringValue(forKey: "VoiceTTSProvider")?.lowercased() == "chatterbox"
-
-        async let localModelReachable: Bool = isUsingLocalModel
-            ? SystemReadouts.ollamaResidency() != .unreachable
-            : true
-        async let voiceServerReachable: Bool = isUsingLocalVoiceServer
-            ? isServerAnswering(
-                baseURLString: AppBundleConfiguration.stringValue(forKey: "ChatterboxTTSServerURL")
-                    ?? "http://localhost:8004"
-            )
-            : true
-
-        return LocalServicesHealth(
-            isLocalModelUnreachable: !(await localModelReachable),
-            isVoiceServerUnreachable: !(await voiceServerReachable)
-        )
-    }
-
-    /// Any HTTP response counts as up; only a connection failure is down.
-    private static func isServerAnswering(baseURLString: String) async -> Bool {
-        guard let serverURL = URL(string: baseURLString) else { return false }
-        var healthRequest = URLRequest(url: serverURL)
-        healthRequest.timeoutInterval = 3
-        do {
-            _ = try await URLSession.shared.data(for: healthRequest)
-            return true
-        } catch {
-            return false
-        }
-    }
 }
 
 // MARK: - Today rows
@@ -1526,7 +873,7 @@ private struct TodayRecentAnswerRow: View {
                     .font(WispFont.bodyMedium)
                     .foregroundStyle(WispColor.textPrimary)
                     .lineLimit(1)
-                Text(answerText.replacingOccurrences(of: "\n", with: " "))
+                Text(BuddyAnswerFormatting.attributedAnswer(answerText.replacingOccurrences(of: "\n", with: " ")))
                     .font(WispFont.callout)
                     .foregroundStyle(WispColor.textSecondary)
                     .lineLimit(1)
@@ -1589,23 +936,5 @@ private struct WispPulsingDot: View {
                     isExpanded = true
                 }
             }
-    }
-}
-
-
-/// Hands its content the live loudness of your voice (0 when you are not talking), read
-/// from the dictation manager. Lives in its own view so only the parts that react to the
-/// voice re-render ~20 times a second, not the whole Today page.
-private struct VoiceLevelReactive<Content: View>: View {
-    @ObservedObject var dictationManager: BuddyDictationManager
-    @ViewBuilder var content: (CGFloat) -> Content
-
-    private var voiceLevel: CGFloat {
-        let isTalking = dictationManager.isRecordingFromKeyboardShortcut || dictationManager.isRecordingFromMicrophoneButton
-        return isTalking ? min(max(dictationManager.currentAudioPowerLevel, 0), 1) : 0
-    }
-
-    var body: some View {
-        content(voiceLevel)
     }
 }
