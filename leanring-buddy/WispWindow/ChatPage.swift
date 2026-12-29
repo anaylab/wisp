@@ -4,7 +4,7 @@
 //
 //  The Wisp window's main page: a chat. Three faces, chosen by `ChatDisplay`:
 //
-//  - a new chat: a greeting, one box to ask in, Needs you, and the few things coming up today,
+//  - a new chat: a greeting, one box to ask in, Needs you, the few things coming up, and today's suggestions,
 //  - the open chat: the thread with the box under it, and background work with a Stop above the box,
 //  - a past chat from the sidebar, for reading back.
 //
@@ -86,6 +86,7 @@ struct ChatPage: View {
                         RunningWorkStrip(taskRegistry: taskRegistry)
                         NeedsYouList(companionManager: companionManager, taskRegistry: taskRegistry, router: router)
                         ComingUpList(router: router)
+                        SuggestedList(companionManager: companionManager, onAsk: startChat)
                     }
                     .padding(.top, 6)
                 }
@@ -605,6 +606,58 @@ private struct ComingUpList: View {
                 }
                 try? await Task.sleep(for: .seconds(60))
             }
+        }
+    }
+}
+
+/// The day's suggestions, three at most; running one brings up the next. Draws nothing without any.
+private struct SuggestedList: View {
+    @ObservedObject var companionManager: CompanionManager
+    let onAsk: (String) -> Void
+    @ObservedObject private var briefing = MorningBriefingController.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !briefing.pendingSuggestions.isEmpty {
+                HStack {
+                    MainPageHeading("Suggested")
+                    Spacer(minLength: 0)
+                    MainPageLink("Dismiss") { briefing.dismiss() }
+                }
+                ForEach(briefing.pendingSuggestions.prefix(3)) { suggestion in
+                    Button { run(suggestion) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: suggestion.symbolName)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(WispColor.textSecondary)
+                                .frame(width: 20)
+                            Text(suggestion.title)
+                                .font(WispFont.body)
+                                .foregroundStyle(WispColor.textPrimary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(height: 38)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .pointerCursor()
+                    .overlay(alignment: .bottom) { MainPageHairline() }
+                }
+            }
+        }
+    }
+
+    private func run(_ suggestion: MorningSuggestion) {
+        switch suggestion.action {
+        case .askQuestion(let question):
+            briefing.remove(suggestion)
+            onAsk(question)
+        case .runRoutine(let routineID):
+            briefing.remove(suggestion)
+            WispWindowNavigator.runOnUsersWork { companionManager.runRoutine(withID: routineID) }
+        case .connectCalendar:
+            briefing.connectCalendar(suggestion)
         }
     }
 }

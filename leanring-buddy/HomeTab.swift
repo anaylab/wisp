@@ -29,6 +29,7 @@ struct HomeTab: View {
     @ObservedObject private var buddyStore = BuddyStore.shared
     @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
     @ObservedObject private var jobsEngine = JobsEngine.shared
+    @ObservedObject private var streakStore = ChecklistStreakStore.shared
     @ObservedObject private var advancedFeatures = WispAdvancedFeaturesPreference.shared
 
     /// Moves the Wisp window to another page (e.g. "All routines").
@@ -155,11 +156,12 @@ struct HomeTab: View {
     // MARK: - Checklist
 
     /// Today's checklist from the Jobs engine (set up on the Canvas page): Canvas due dates and calendar
-    /// events, tickable here and in the notch, with Reminders as the source of
+    /// events, tickable here, with Reminders as the source of
     /// truth. Without one, a single pill leads to Canvas setup.
     private var checklistTile: some View {
         let checklistItems = jobsEngine.todayChecklist
         let completedCount = checklistItems.filter(\.isCompleted).count
+        let isFinished = !checklistItems.isEmpty && completedCount == checklistItems.count
         let maximumVisibleRows = 6
         return WispBentoTile(
             title: "Today's checklist",
@@ -169,12 +171,19 @@ struct HomeTab: View {
                     if checklistItems.isEmpty {
                         WispBentoLink(title: "Canvas") { onSelectPage(.canvas) }
                     } else {
-                        Text("\(completedCount) of \(checklistItems.count)")
+                        Text(isFinished && streakStore.currentStreakDays >= 2
+                             ? "\(streakStore.currentStreakDays)-day streak"
+                             : "\(completedCount) of \(checklistItems.count)")
                             .font(WispFont.caption)
                             .foregroundStyle(WispColor.textSecondary)
                             // Digits roll over when a task is ticked, rather than swapping.
                             .contentTransition(.numericText())
                             .animation(WispMotion.pop, value: completedCount)
+                            .playfulBounce(trigger: streakStore.celebrationTrigger)
+                            .background {
+                                PlayfulBurst(trigger: streakStore.celebrationTrigger, accentColor: WispColor.accentText)
+                                    .frame(width: 80, height: 80)
+                            }
                     }
                 }
             )
@@ -207,7 +216,14 @@ struct HomeTab: View {
                 }
             }
         }
-        .task { await jobsEngine.refreshChecklistCompletion() }
+        .task {
+            streakStore.refreshStreak(today: Date())
+            await jobsEngine.refreshChecklistCompletion()
+        }
+        // Counted once a day, so un-ticking and ticking again doesn't celebrate twice.
+        .onChange(of: isFinished, initial: true) { _, isNowFinished in
+            if isNowFinished { streakStore.recordChecklistFinished(today: Date()) }
+        }
     }
 
     private func checklistRow(_ checklistItem: ChecklistItem) -> some View {
@@ -646,7 +662,7 @@ struct HomeTab: View {
         if let firstAppName = routine.suggestedAppNames.first {
             return "In \(firstAppName)"
         }
-        return routine.isPinnedInNotch ? "In the notch" : "Click to run"
+        return routine.isPinnedInNotch ? "Always suggested" : "Click to run"
     }
 
     // MARK: - Recent answers

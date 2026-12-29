@@ -3,11 +3,11 @@
 //  leanring-buddy
 //
 //  Where Wisp's answers appear: a card at the right edge of the screen, under
-//  the menu bar, instead of dropping out of the notch. The island stays small
-//  (state only) so a long reply no longer crowds it. The panel is
-//  non-activating, so the user's app keeps focus while they read; it opens when
-//  a reply or glance card lands and goes away on ✕, Esc-free click, or when
-//  the next push-to-talk turn clears the screen.
+//  the menu bar, instead of dropping out of the notch. The notch only asks, so
+//  a long reply never crowds it. The panel is non-activating and takes the
+//  keyboard only while the user types in its follow-up box; it opens when a
+//  reply or glance card lands and goes away on ✕ or when the next question
+//  clears the screen.
 //
 
 import AppKit
@@ -38,17 +38,19 @@ final class ReplyPanelPreference: ObservableObject {
 
 @MainActor
 final class ReplyPanelWindowController {
-    private var panel: ReplyPanel?
+    private var panel: NotchPanel?
+    private let askBox = AskBoxModel()
     private let companionManager: CompanionManager
     private var cancellables = Set<AnyCancellable>()
     private var dismissObserver: NSObjectProtocol?
+    private var resignKeyObserver: NSObjectProtocol?
     /// The reply the user closed, so a card refresh of the same answer doesn't
     /// pop the panel back open.
     private var dismissedReplyText: String?
 
     private static let panelWidth: CGFloat = 380
     private static let edgeMargin: CGFloat = 14
-    private static let maxPanelHeight: CGFloat = 560
+    private static let maxPanelHeight: CGFloat = 640
 
     init(companionManager: CompanionManager) {
         self.companionManager = companionManager
@@ -58,9 +60,25 @@ final class ReplyPanelWindowController {
         if let dismissObserver {
             NotificationCenter.default.removeObserver(dismissObserver)
         }
+        if let resignKeyObserver {
+            NotificationCenter.default.removeObserver(resignKeyObserver)
+        }
     }
 
     func start() {
+        askBox.beginTyping = { [weak self] in self?.beginTyping() }
+        askBox.endTyping = { [weak self] in self?.endTyping() }
+        // A click in another app takes the keyboard there, so the box goes back to plain text.
+        resignKeyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            let window = notification.object as? NSWindow
+            MainActor.assumeIsolated {
+                guard let self, let window, window === self.panel else { return }
+                self.endTyping()
+            }
+        }
+
         Publishers.CombineLatest3(
             companionManager.$currentReplyText.removeDuplicates(),
             companionManager.$resolvedGlanceCard.map { $0 != nil }.removeDuplicates(),
@@ -109,6 +127,7 @@ final class ReplyPanelWindowController {
 
     private func hide() {
         guard let panel else { return }
+        endTyping()
         self.panel = nil
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.14
@@ -121,24 +140,39 @@ final class ReplyPanelWindowController {
     private func close() {
         dismissedReplyText = companionManager.currentReplyText
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        companionManager.currentReplyText = ""
-        companionManager.resolvedGlanceCard = nil
+        companionManager.dismissCurrentAnswer()
         hide()
+    }
+
+    // MARK: - Typing in the follow-up box
+
+    private func beginTyping() {
+        guard let panel, !askBox.isTyping else { return }
+        panel.takeKeyboard()
+        askBox.isTyping = true
+    }
+
+    private func endTyping() {
+        guard let panel, askBox.isTyping else { return }
+        askBox.isTyping = false
+        panel.giveBackKeyboard()
     }
 
     private func createPanel() {
         let rootView = ReplyPanelView(
             companionManager: companionManager,
+            guidedWalkthrough: companionManager.guidedWalkthrough,
+            askBox: askBox,
             onClose: { [weak self] in self?.close() },
             onContentHeight: { [weak self] height in self?.resize(toContentHeight: height) }
         )
         .frame(width: Self.panelWidth)
 
-        let hostingView = NSHostingView(rootView: rootView)
+        let hostingView = FirstMouseHostingView(rootView: rootView)
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = .clear
 
-        let replyPanel = ReplyPanel(
+        let replyPanel = NotchPanel(
             contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: 160),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -153,6 +187,8 @@ final class ReplyPanelWindowController {
         replyPanel.isExcludedFromWindowsMenu = true
         replyPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         replyPanel.contentView = hostingView
+        // Esc leaves the box; the answer stays until it is closed or replaced.
+        replyPanel.onEscapePressed = { [weak self] in self?.endTyping() }
         self.panel = replyPanel
     }
 
@@ -178,12 +214,6 @@ final class ReplyPanelWindowController {
     }
 }
 
-/// Never takes focus, so the app the user is working in stays active.
-final class ReplyPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
-}
-
 private struct ReplyPanelHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
@@ -200,38 +230,34 @@ private struct ReplyPanelBodyHeightKey: PreferenceKey {
 
 struct ReplyPanelView: View {
     @ObservedObject var companionManager: CompanionManager
+    @ObservedObject var guidedWalkthrough: GuidedWalkthroughSession
+    let askBox: AskBoxModel
     let onClose: () -> Void
     let onContentHeight: (CGFloat) -> Void
 
-    @State private var copied = false
     @State private var bodyHeight: CGFloat = 40
-
-    private var hasReplyText: Bool {
-        !companionManager.currentReplyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if hasReplyText {
-                        NotchReplyText(replyText: companionManager.currentReplyText)
-                    }
-                    glanceCard
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, 2)
-                .background(
-                    GeometryReader { proxy in
-                        Color.clear.preference(key: ReplyPanelBodyHeightKey.self, value: proxy.size.height)
-                    }
-                )
+                AnswerContent(companionManager: companionManager)
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: ReplyPanelBodyHeightKey.self, value: proxy.size.height)
+                        }
+                    )
             }
             .frame(height: min(max(bodyHeight, 1), 420))
             .onPreferenceChange(ReplyPanelBodyHeightKey.self) { bodyHeight = $0 }
             .scrollBounceBehavior(.basedOnSize)
-            if hasReplyText { actions }
+            // A walkthrough has its own Next and Stop, and a new question would end it.
+            if !guidedWalkthrough.isActive {
+                if companionManager.hasReplyText { AnswerActionRow(companionManager: companionManager, askBox: askBox) }
+                NotchAskBox(model: askBox, placeholder: "Ask a follow-up") {
+                    companionManager.askFromBox($0, isFollowUp: true)
+                }
+            }
         }
         .padding(14)
         .background(
@@ -269,56 +295,6 @@ struct ReplyPanelView: View {
             }
             .buttonStyle(.plain)
             .help("Close")
-        }
-    }
-
-    private var actions: some View {
-        HStack(spacing: 6) {
-            actionButton(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
-                let pasteboard = NSPasteboard.general
-                pasteboard.clearContents()
-                pasteboard.setString(companionManager.currentReplyText, forType: .string)
-                copied = true
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(1.6))
-                    copied = false
-                }
-            }
-            actionButton("Open chat", systemImage: "bubble.left.and.text.bubble.right") {
-                WispWindowNavigator.open(.chat)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func actionButton(_ title: String, systemImage: String, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            HStack(spacing: 5) {
-                Image(systemName: systemImage).font(.system(size: 10, weight: .semibold))
-                Text(title).font(.system(size: 11, weight: .medium))
-            }
-            .foregroundColor(WispColor.Island.textPrimary)
-            .padding(.horizontal, 10)
-            .frame(height: 26)
-            .background(Capsule(style: .continuous).fill(WispColor.Island.controlFill))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private var glanceCard: some View {
-        if let resolvedCard = companionManager.resolvedGlanceCard {
-            switch resolvedCard {
-            case let .generic(card): GlanceCardView(card: card)
-            case let .weather(state): WeatherCardView(state: state)
-            case let .calendar(state): CalendarCardView(state: state)
-            case let .nowPlaying(state): NowPlayingCardView(state: state)
-            case let .places(state): PlacesCardView(state: state)
-            case let .source(state): SourceCardView(state: state)
-            case let .reminders(state): RemindersCardView(state: state)
-            case let .timer(state): TimerCardView(state: state)
-            }
         }
     }
 }

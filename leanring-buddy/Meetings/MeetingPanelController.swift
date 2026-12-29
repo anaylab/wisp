@@ -16,7 +16,7 @@ import SwiftUI
 final class MeetingPanelController {
     static let shared = MeetingPanelController()
 
-    private var panel: ReplyPanel?
+    private var panel: NotchPanel?
     private var cancellables = Set<AnyCancellable>()
     /// A finished meeting shown as "Notes ready" for a few seconds.
     private var readyMeetingID: UUID?
@@ -119,7 +119,7 @@ final class MeetingPanelController {
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = .clear
 
-        let newPanel = ReplyPanel(
+        let newPanel = NotchPanel(
             contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: 90),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,

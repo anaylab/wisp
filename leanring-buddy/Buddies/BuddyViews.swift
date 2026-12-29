@@ -2,7 +2,7 @@
 //  BuddyViews.swift
 //  leanring-buddy
 //
-//  The buddies' pages in the notch chat (`NotchWorkspaceView`): a buddy's
+//  Drawn for the notch chat, which is gone (the schedule editor is still used): a buddy's
 //  thread (its job, then each run with a status chip, time taken and
 //  collapsible progress), the new-buddy form, and the schedule editor both use.
 //  All drawn on the notch's dark surface.

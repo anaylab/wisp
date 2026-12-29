@@ -39,14 +39,14 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
 
 - **App type**: Menu bar-only (`LSUIElement=true`), no dock icon. The Wisp window raises the
   activation policy to `.regular` while open, and drops back to `.accessory` on close.
-- **Surfaces (notch-first layout)**: the **notch** is where Wisp is *used* (answers, cards, quick
-  panel, quick chat); the **Wisp window** is where it's *managed*; the **menu bar item** is a plain
+- **Surfaces (notch-first layout)**: the **notch** is where Wisp is *used* (one box to ask in),
+  with answers in the **corner card**; the **Wisp window** is where it's *managed*; the **menu bar item** is a plain
   native `NSMenu` (`MenuBarMenuController`: status, Ask Wisp…, Ask About a Part…, Save Worked Solution… (enabled only while the drawings hold a note or circle), Open Wisp, Chat, Buddies, Pause
   Listening / Speak Replies / Sound Cues checkmarks, Settings…, Quit — rebuilt in `menuNeedsUpdate`).
   **Pause listening** (`CompanionManager.isListeningPaused` / `setListeningPaused`) drops every talk
   gesture and routine digit at the shortcut sinks (cancelling a hold in progress); typed questions
   still work. It isn't persisted, dims the menu bar icon (`appearsDisabled`), and shows a Resume
-  banner on Today and "Listening paused" in the notch chat's talk pill. The window
+  banner on Today and a "Listening is paused" line in the notch. The window
   (`WispWindow/`) replaced the old dashboard, the pop-out conversation window, the notch's own
   settings pages and the big menu bar panel, so every setting has exactly one home. It is
   **chat first** (`Tests/ChatFirst`): a sidebar (`WispSidebar`) with New chat, Search (⌘K), Buddies only while shown, **Jobs** (Jobs /
@@ -68,7 +68,7 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   `WispWindowController.positionTrafficLights` grows the title bar container and centres the traffic lights on it
   (re-run on resize/key, since AppKit resets it). Nothing from SwiftUI is bridged into the title or toolbar
   (`sceneBridgingOptions = []`). Anything opens it at a page with
-  `WispWindowNavigator.open(_:)` (closes the notch workspace + quick panel first). On launch with a
+  `WispWindowNavigator.open(_:)` (closes the notch panel first). On launch with a
   permission missing, the window opens on a new chat, with the `PermissionsChecklist` under the box.
   Look: calm and tactile — `WispColor` surface tokens, hairlines, and **one button treatment**: the lit-edge pill
   (`Components/WispPill.swift`: `WispBevel` + `WispPillButtonStyle`, prominent = tinted with the accent plus a glossy sheen, springy squish on press via `WispMotion.bouncy`, otherwise
@@ -218,7 +218,7 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   `wispNotchGlassSurface` stays fixed dark. **The notch island is solid black by default**, like
   Apple's Dynamic Island, so on a notched Mac it is indistinguishable from the camera cutout:
   `wispNotchIslandSurface(in:style:)` draws `WispColor.Island.surface`, text and chips in
-  `NotchHUDView`/`NotchWorkspaceView` use `WispColor.Island.*` (no sage tint, no hairlines), and
+  `NotchHUDView` and its parts use `WispColor.Island.*` (no sage tint, no hairlines), and
   buttons use `WispIslandButtonStyle`. Colour on the island comes from content and from the mark +
   lavender rim state light only. Liquid Glass is opt-in via `NotchIslandStylePreference` (notch
   settings → General → Island), which also brings back the border and the rim's specular highlight
@@ -252,10 +252,8 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   (`notchSurfaceShape`) hugs the cutout, its content flanking the notch left and right with the
   notch's own width reserved between them (`notchWrapContent`) so nothing is occluded by the
   camera — the mark's motion plus the indicator (waveform listening / pulsing dots thinking)
-  carry the state. A reply **auto-presents as a compact message card** that drops below the notch
-  (`messageContent`, content inset by `notchContentTopInset`; `viewModel.isFullPanel == false`),
-  and a deliberate **hover upgrades it to the full panel** (header with the state label, live activity,
-  Chat/Manage footer — no waveform card, no skills/routines chips; `isFullPanel == true`) — the surface morphs and the whole thing collapses back to the bare
+  carry the state. A reply opens in the corner card (`ReplyPanelWindowController`) while `ReplyPanelPreference` is on, the default, and the notch then never shows it (a hover is only for asking); with it off it **auto-presents** by dropping the panel below the notch;
+  the panel is the same one a hover opens (`viewModel.isFullPanel` only records that the user opened it or pointed at it). The surface collapses back to the bare
   notch when done. An answer left folded away and untouched for 20s is cleared
   (`NotchWindowController.expireLingeringAnswerIfStale`; a running timer card is kept), so an old
   reply doesn't linger in the island or reappear on a later hover — History and the chat keep it. Live speech is captured in `CompanionManager.liveTranscript` (fed from the
@@ -266,22 +264,18 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   sounds, default on, muted from the notch header's bell toggle): listening onset, thinking (turn
   start), reply landed, and success/error (from `flashIsland`). The notch glass is
   **non-interactive** (`wispNotchGlassSurface`) so the surface animates cheaply.
-- **Chat in the notch** (a workspace that hangs from the notch): the quick panel's footer **Chat** button
-  opens `NotchWorkspaceView` (760×480) hanging from the notch (the header gear and the footer's
-  **Open Wisp** open the Wisp window instead) —
-  `NotchViewModel.workspacePage` + `requestWorkspacePage`. Opening it is a click, not a hover, so
-  `NotchWindowController.setWorkspacePage` may resize the window (grow before the morph, shrink
-  0.4s after the collapse) without the old resize-on-hover feedback loop; the SwiftUI root fills
-  `viewModel.windowSize`. While open, the `NotchPanel` may become key (`allowsBecomingKey`) —
-  non-activating, so typing works while the user's app stays active — and closing orders the
-  panel out/in to hand key focus back. It stays open while the pointer is over it, a text field is
-  being edited, a turn is listening, or a button is held; otherwise closes after 0.6s outside, on
-  Esc (`NotchPanel.cancelOperation`), the ✕, or `.wispCloseNotchWorkspace`. `.wispDismissPanel`
-  (push-to-talk start) does not close it, and reply/card/morning-banner auto-present is skipped while
-  it's open (the chat shows the answer). The workspace has no settings pages any more — its
-  Settings button opens the window's Settings. The quick panel's middle sections scroll within the fixed window so its
-  footer stays reachable. `nativeTooltip`'s overlay view returns nil from `hitTest` — before, it
-  swallowed clicks on the button beneath it.
+- **The notch panel is one box** (`NotchHUDView.expandedContent`, 360 wide in a fixed 360×460 window): "Wisp" (opens the window) and one control in
+  the notch band (the speaker toggle), then a running focus timer, the box (`NotchAskBox`), and **one line** (`NotchLineList`) for the most pressing thing with its one button. `NotchLinePolicy`
+  (pure, `Tests/NotchLines`) orders the lines: running browser task, waiting approval, listening paused, meeting about to start, background work, finished
+  work, screen watch, Canvas change. The rest fold behind "N more"; under an answer only a running task's line stays. **Don't add sections here**: a new
+  thing to say is a new line kind, and anything to manage belongs in the window. **Answers** (`DynamicIsland/AnswerViews.swift`): `AnswerContent` (reply, glance card, muted
+  notice, or the walkthrough checklist) and `AnswerActionRow` (Copy / Insert / Open in Wisp, plus a bookmark while `learnedShortcutOffer` exists) are drawn by
+  the corner card with a follow-up box under them, and by the notch only when the setting puts answers there. Change them there, once. **Typing**: the box is plain text until clicked; the click calls `AskBoxModel.beginTyping`, which ends in `NotchPanel.takeKeyboard` (the card's panel is a
+  `NotchPanel` too). Any other click must not make the panel key, or Insert has nowhere to type. `endTyping` (Esc, resign
+  key, `.wispDismissPanel`, Insert) orders the panel out and in to hand the keyboard back; `draftText` survives, and clicking back into it puts the cursor at its end. The notch and the card each have their own `AskBoxModel`. Both ask through `CompanionManager.askFromBox`; one under an answer marks a
+  continuation and keeps the chosen screen part (`askTypedQuestion(_:keepingFocusedScreenRegion:)`). The panel stays open while the pointer is over its *real*
+  height (`viewModel.droppedHeight`, the tallest since it opened), while typing, or while a button is held; below it clicks pass through to the app
+  underneath. `nativeTooltip`'s overlay view returns nil from `hitTest`, or it would swallow clicks on the button beneath it.
 - **Buddies page = messenger** (`WispWindow/BuddiesPage.swift` + `WispWindow/Buddies/`): a rail of living
   characters (`BuddyRailView`: mood word, unread dot, pin, context menu, + New), the selected buddy's own chat in
   its colour (`BuddyChatView`: plain header, mission row, the user's bubble in the buddy's colour, typing dots, handoff
@@ -289,8 +283,7 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   `BuddyStore.startDelegatedRun` — and a composer with a paperclip + drag-and-drop files),
   and a toggleable settings panel (`BuddyInspectorView`, laid out like OpenBot's agent settings: an overview with name, role and mission, then Brain / Rules / Library link rows with a one-line summary that open a page — Look & personality, Automation, Tools, Memory, Files, **Usage** — with a Back button; reuses
   `BuddyScheduleEditor`/`BuddyToolAccessEditor`/`BuddyModelEditor`). Summoning is `BuddyCreationView`: a grid of
-  `BuddySpecialty` cards, then name/colour/mission/schedule. ⌘1–9 jump to a buddy, ⌘N summons one. The notch chat still uses `BuddyDetailView` and
-  `NewBuddyForm`. **Characters** (`Buddies/BuddyCharacter.swift`): one `Canvas` drawn from a clock — breathing,
+  `BuddySpecialty` cards, then name/colour/mission/schedule. ⌘1–9 jump to a buddy, ⌘N summons one. `BuddyDetailView` and `NewBuddyForm` have had no caller since the notch chat went (removed with Buddies in stage 5). **Characters** (`Buddies/BuddyCharacter.swift`): one `Canvas` drawn from a clock — breathing,
   blink (staggered per colour), eyes that follow the pointer (`looksAtPointer`, via the character's screen frame and
   `NSEvent.mouseLocation`), squish on `bounceTrigger`/hover, and a `BuddyMood` (idle/working/happy/sleepy/oops/waiting,
   derived by the pure `BuddyMoodPolicy` from the latest run) that changes eyes and mouth, plus a thin turning
@@ -398,10 +391,8 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   `onReceive` so the 0.5s tick doesn't redraw the whole HUD; the small views observe the controller themselves): a sprout on the left
   flank that grows with the block, a progress ring + countdown on the right ("Focus!"/"Break!"/"Done!" for 5s after a phase change, `phaseBanner`; the wrap widens to 74pt a
   side), and in the hover panel a timer card (the plant in a progress ring, big time that toggles to "Ends 2:48 PM" on tap, a garden of rounds, Pause/Resume, +5 min,
-  Skip, hold-to-end, last thing held back; breaks swap in a breathing halo + "Breathe in/out" caption). With no
-  session the same spot is a launcher showing today's garden (one bloom per finished round, minutes, streak) and four preset chips start a session in one tap (`startSession(using:)`) plus a "Distractions held back"
-  toggle for the blocklist. An answer replaces the launcher, not the running card. Not built yet: a voice command, Do Not Disturb.
-  **Study buddy**: a `BuddyCharacter` companion (fixed hue) in the notch flank (dot = offer waiting), the hover card's ring and the window; `StudySessionController` holds `buddyMessage` (speech bubble, optional one-tap offer: +5 min / Resume / Start) and speaks up on its own via `StudyBuddyNudgePlanner`, cheers on wins and held-back distractions, and the launcher greets by time of day and outlines the preset closest to the user's usual block.
+  Skip, hold-to-end, last thing held back; breaks swap in a breathing halo + "Breathe in/out" caption). Sessions start on the Study page; with none running the notch says nothing about studying. Not built yet: a voice command, Do Not Disturb.
+  **Study buddy**: a `BuddyCharacter` companion (fixed hue) in the notch flank (dot = offer waiting), the hover card's ring and the window; `StudySessionController` holds `buddyMessage` (speech bubble, optional one-tap offer: +5 min / Resume / Start) and speaks up on its own via `StudyBuddyNudgePlanner`, cheers on wins and held-back distractions.
   Tested by `Tests/StudyMode`.
 - **Needs you** (on a new chat, above Coming up): `NeedsYouList` builds one list from the pending tool confirmation, failed/interrupted tasks, automation attention items (`AutomationEngine.needsYou`), health problems and unseen finished results (`FinishedWorkInbox`), and `WispInboxPolicy` orders and caps it (3 shown, "Show N more"). Approvals always show. Rendering only; no store was changed. **Next up** (`AutomationNextRunsTile`) likewise reads one merged list (`WispScheduledPolicy`) instead of only `AutomationEngine.nextRuns`, so buddies on their own schedule and scheduled workflows show there too; "Show all" groups it by day.
 - **Quick add and first run**: `AutomationQuickAddRouter` / `AutomationQuickAddPlanner` (`QuickAdd/`) are asked first by
@@ -410,8 +401,7 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   `FastCommandRouter`. `FirstRunSetupFlow` (`FirstRun/`, once, flag in `WispFirstRunState`, "Run setup again" in Settings → General) is four
   skippable steps over Today: theme, Planner personality, Canvas link (optional), up to three templates; nothing is on until tapped. The menu
   bar gains New Job…; nothing else.
-- **Buddies**: named, coloured agents that each own one job, listed under
-  BUDDIES in the notch chat's sidebar (+ to summon). `BuddyStore` (`~/Library/Application
+- **Buddies**: named, coloured agents that each own one job, listed on the Buddies page while shown. `BuddyStore` (`~/Library/Application
   Support/Wisp/buddies.json`) holds identity (name from `BuddyNameGenerator` — subject + role word,
   no model call; colour from `BuddyAppearance`, least-used first), the job, a `BuddySchedule`
   (once / daily / weekly; `inferred(fromInstruction:)` pre-fills the form from "every morning…"),
@@ -578,7 +568,7 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   **Buddy templates** (OpenBot's agent templates, `Buddies/BuddyTemplate.swift`, `WispWindow/Buddies/BuddyTemplateViews.swift`): New buddy → **Templates** opens a gallery (search, Daily / Study / Work / On your Mac) of 11 bundled templates plus the ones you saved; a card opens a **review** (what it does, when it runs, what it can use, where it runs — a cloud model is flagged as leaving the Mac) and only **Add buddy** creates it (`BuddyStore.addBuddy(from:)`; a schedule starts at its next due time, "when asked" does not run at once). **Save as template** on a buddy's settings overview stores its setup only (job, role, tone, schedule, colour, tool limits, model — no thread, notes, files or ids) in `buddy-templates.json` (0600, 50 max, same-name save replaces); right-click a saved card to remove it. Unlike OpenBot there is no hosted publish/install-by-link — nothing leaves the Mac; to give a buddy to another person use its Share… file. Bundled templates use only Wisp's own tools (no connected app). Tested by `Tests/AgentRuntimeIntegration/BuddyTemplateTests.swift`.
   **Group chats** (OpenBot's channels; `Buddies/BuddyGroup.swift` pure, `BuddyGroupStore.swift`, `WispWindow/Buddies/BuddyGroupViews.swift`): several buddies in one chat with one shared transcript (`buddy-groups.json`, 0600, text only, 200 messages per group). The sidebar lists groups under **Groups** (overlapped member faces, preview, "Working…"); sidebar "+" → New Group (needs two buddies); the Buddies page shows `BuddyGroupChatView` or `BuddyGroupEditorView` (`WispWindowRouter.groupIDToOpen`/`activeGroupID`/`isNewGroupRequested`). **One owner answers each user message**, chosen deterministically (`BuddyGroupPolicy.route`: a leading `@Name`, else whoever answered last, else the lead, else the first member — not a model, because the 3B default can't route). The owner may hand the task on with `[HANDOFF:Name: what to ask]` (taught in the group's system prompt; unknown names and self-handoffs are ignored) up to `maximumHandoffsPerMessage` (3) hops, with a notice row each time. `BuddyGroupEngine` (started in `NotchWindowController.show`) turns an assignment into an ordinary buddy run through `BuddyStore.startGroupRun` (`BuddyRunRequest.groupID`: history is the group's transcript as that buddy sees it, `historyOverride`, plus `extraSystemPrompt`; no `ask_buddy`, no finish notification), files the answer in the transcript when the run ends (watching `AgentTaskRegistry.records`), and retries an assignment for a busy buddy on every registry change. The run's exchange is filed in the buddy's own thread store under the **group's id** (so the buddy's History/mood/unread still work) and is kept out of the buddy's thread tabs (`BuddyGroupStore.isGroupID`) and the notch chat (which shows the main thread only). Controls: Stop (cancels runs, drops waiting ones), "Give Last Message To" (OpenBot's Reassign), Archive/Restore, Clear, Delete; a deleted buddy leaves its groups. Local models share the same two-task cap, so a busy group answers one buddy at a time. Tested by `Tests/BuddyGroup` (routing, handoff, history, codec); the engine and views are glue with no suite.
   **Chat layout** (OpenBot's conversation, `Buddies/BuddyChatLayout.swift` pure): the buddy chat puts a **day separator** (Today / Yesterday / weekday / date) above the first entry of each day, drops the answer avatar (keeping its column) when an answer continues the one above it (no user message between, same day, within 5 minutes), shows a **Latest ↓** pill when scrolled up from the newest entry (`onScrollGeometryChange`), and keeps **unsent composer text per buddy and thread** (`BuddyComposerDraftStore`, UserDefaults, text only, removed when the buddy is deleted; `draftOwner` stops a thread or buddy switch writing one conversation's draft into another's). Tested by `Tests/BuddyThread`.
-  **Side threads** (OpenBot's thread tabs; Buddies page only, the notch chat still shows the main thread): a buddy's thread strip holds **Main** (job runs, peers' requests, everything saved before threads) plus any number of side threads started with **+**. A thread is nothing but the `BuddyThreadExchange.threadID` its exchanges carry (nil = main), so there is no extra file: a side thread is named after its first message (`BuddyThreadPolicy.threadSummaries`), an empty new thread exists only in the chat view's state, and the ✕ on the open tab deletes its exchanges (runs stay in History). A run's prompt history is built from its own thread only (`historyMessages(inThread:)`); `BuddyRunRequest.threadID`, `QueuedBuddyMessage.threadID` and `sendMessage(inThread:)` carry the choice, so a queued message lands in the thread it was sent from. Each thread is its own lane (see **Lanes and steering** below), so threads no longer wait on each other. Tested by `Tests/BuddyThread`, `Tests/BuddyMessageQueue`.
+  **Side threads** (OpenBot's thread tabs; Buddies page only): a buddy's thread strip holds **Main** (job runs, peers' requests, everything saved before threads) plus any number of side threads started with **+**. A thread is nothing but the `BuddyThreadExchange.threadID` its exchanges carry (nil = main), so there is no extra file: a side thread is named after its first message (`BuddyThreadPolicy.threadSummaries`), an empty new thread exists only in the chat view's state, and the ✕ on the open tab deletes its exchanges (runs stay in History). A run's prompt history is built from its own thread only (`historyMessages(inThread:)`); `BuddyRunRequest.threadID`, `QueuedBuddyMessage.threadID` and `sendMessage(inThread:)` carry the choice, so a queued message lands in the thread it was sent from. Each thread is its own lane (see **Lanes and steering** below), so threads no longer wait on each other. Tested by `Tests/BuddyThread`, `Tests/BuddyMessageQueue`.
   **List experience** (modeled on Rakazo's bot list): buddies are ordered pinned first, then by latest
   activity; one that finishes a run while you aren't looking is **unread** (dot in both lists, counted in the
   Buddies sidebar badge with working buddies) until its thread is opened. Right-click (window) or ⋯ (page):
@@ -595,21 +585,19 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   messages and the answer; `BuddyAvatar` is a cloud with "^ ^" eyes that bobs (eyes open) while
   working. Stored answers are shown through `AnswerDisplayText.cleaned`, which strips Wisp's
   machine tags (`[POINT:…]`, `[SAY:…]`, trailing `[CARD:…]`) that history keeps raw.
-- **Morning notch & quiet mode**: once a day, the first time the user is
+- **Daily suggestions & quiet mode**: once a day, the first time the user is
   at the Mac (5am–5pm, input within 2 min), `MorningBriefingController` builds suggestions with
   **no model call** (`MorningSuggestionBuilder`: today's remaining meetings / due reminders — only
-  if access was already granted, never prompts — then pinned and recently-run routines, cap 7) and
-  the notch drops a compact banner ("I can do 5 things for you today", Dismiss / Show me). Show me
-  switches to the full panel, whose **TODAY** section runs each suggestion in one click; ignored,
-  the banner tucks into a ✦ count in the right flank. **Quiet mode** (`QuietModeMonitor`, 4s poll
+  if access was already granted, never prompts — then always-suggested (`isPinnedInNotch`) and recently-run routines, cap 7).
+  They show as **Suggested** on a new chat (`SuggestedList`, three at a time, Dismiss); nothing drops out of the notch. **Quiet mode** (`QuietModeMonitor`, 4s poll
   with hysteresis): another process capturing the mic (CoreAudio per-process
   `kAudioProcessPropertyIsRunningInput`, own PID and always-listening system services like
-  `com.apple.CoreSpeech` excluded) or any camera running → no morning banner, and finished
+  `com.apple.CoreSpeech` excluded) or any camera running → no suggestions are built, and finished
   background tasks post **no** notification. Focus/DND is deliberately not detected (needs Full
   Disk Access or a provisioned entitlement). Finished background tasks go to `FinishedWorkInbox`
-  → an "N new" flank badge and a **NEW** section in the full panel, marked seen when the panel
-  closes. Both switches live in the Agent tab's Announcements card (`AnnouncementPreferences`),
-  which also has a "Show now" preview.
+  → an "N new" flank badge and a line in the panel with Read, marked seen when a
+  panel that showed that line closes. Both switches live in the Agent tab's Announcements card (`AnnouncementPreferences`),
+  which also has "Show now" (opens a new chat with them).
 - **Jobs** (`Jobs/`, `docs/jobs-revamp-plan.md`; now the engine behind the Canvas page and the Canvas/checklist automations; a job is Source -> Rule -> Output -> Cadence, quiet unless something changed):
   **Job 1, Canvas calendar manager**: the user pastes their Canvas calendar feed (`.ics`) URL once on the Canvas page (inside Buddies). The URL is a
   secret: it lives only in the Keychain (`CanvasFeedKeychainStore`, service `com.wisp.canvas-feed`), is validated on save (https only,
@@ -623,9 +611,8 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   confirmation card for the batch (`ToolConfirmationCardBuilder`), and `JobsToolNames.applyStudyBlocks` is on
   `ToolCallSafety.alwaysAskBareToolNames`, so session auto-approve can't skip it. **Job 2, daily checklist**: `DayChecklistBuilder`
   (pure) builds the day from Canvas due dates + calendar events + approved study blocks, rolling unfinished items over;
-  `WispTodayReminders` mirrors it into the Reminders list **"Wisp Today"** and reads completion back. The notch shows
-  `DailyChecklistView` (tickable) in place of the generic morning-suggestions banner when `JobsEngine.shared.hasChecklist`
-  (`MorningBriefing` defers), and `CanvasDiffCardView` summarises a non-empty diff. Notifications fire only when the diff is non-empty;
+  `WispTodayReminders` mirrors it into the Reminders list **"Wisp Today"** and reads completion back. The checklist is ticked on
+  Library → Today (which also counts the streak) and in its job; a non-empty Canvas diff is one line in the notch and a card in the Canvas job. Notifications fire only when the diff is non-empty;
   quiet mode suppresses notifications only, sync still runs. **No model call anywhere on the sync path.** Tested by
   `Tests/CanvasSync`, `Tests/DayChecklist`, `Tests/JobsEngine`.
 - **Glance cards**: a visual answer surface in the notch's expanded panel, parsed from one
@@ -813,7 +800,7 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   On success: a `UNUserNotification` (silent in quiet mode), `flashIsland(.success)` (the cue), and —
   only if Wisp is idle — the line in the notch, spoken in voice mode
   (`CompanionManager.presentScreenWatchEnding`). While watching, the island stays visible with an eye
-  in the right flank, and the full panel's live section lists each watch with Stop. No model call.
+  in the right flank, and the notch panel has a line for each watch with Stop. No model call.
 - **Screen Annotation**: `[BOX:left,top,right,bottom:label]`, `[HIGHLIGHT:...]` and
   `[ARROW:x,y:label]` tags render through a `Canvas` layer in the overlay, as does the `.marker`
   from a `[POINT:]`.
@@ -1299,7 +1286,7 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   runs, routines, workflows, learned shortcuts, task history, conversation, usage log, study log, Canvas snapshot, Jobs state, memory.md
   and the brain) goes through it, so a demo session never reads or writes the real data (checked by file times around a session). MCP
   servers, skills, sources, keys and UserDefaults stay the real ones, so a model still answers; the starter-buddy flags use their own
-  suite (`com.gluepixel.wisp.demo`). Nothing runs on its own: buddy schedules, the automation clock, Canvas sync and the morning banner
+  suite (`com.gluepixel.wisp.demo`). Nothing runs on its own: buddy schedules, the automation clock, Canvas sync and the daily suggestions
   are off, and the calendar (Today's Up next, glance cards, the notch countdown) shows `WispDemoSampleData` events. `WispDemoSeed` fills
   an empty demo folder once through the stores' own methods: the starters, a pinned Briefer on a 9:00 schedule handing its brief to the
   Writer, Planner/Inbox/Researcher chats, three gallery automations and three recent answers. The menu bar says "Demo mode". A buddy row
@@ -1553,7 +1540,7 @@ Hotkey fixed at D (`GlobalPushToTalkShortcutMonitor.draftReplyKeyCode`); not in 
 `NotchSpace.swift` (~65 lines) pins the notch panel into a top-level SkyLight space so it stays put during the 3-finger Spaces swipe. Private API, so it is OFF by default and fails quietly if a symbol is missing. Enable with `defaults write com.gluepixel.wisp wisp.notch.pinToFixedSpace -bool true` and relaunch; call site is `NotchWindowController.show()`. Not verified by a build: check the swipe by hand before turning it on for good.
 
 ### Morning suggestions from your notes
-When the morning banner is built, `BrainMorningSuggestions` (`DynamicIsland/BrainMorningSuggestions.swift`, ~190 lines) shows the local model the Brain pages updated in the last 7 days (about 9k characters) and asks for at most 3 follow-ups, each with a quote from the notes. Code drops any follow-up whose quote is not really in the text the model saw (case, spacing and markdown emphasis ignored), so paraphrased or invented items never appear. Survivors become `brain-…` rows in `MorningBriefingController.buildAndPresentBriefing`, placed after the calendar and reminder rows and before routines; clicking one is an ordinary typed question, so anything that sends or changes something still asks first. A call slower than 30 s, an unreachable Ollama, the Brain being off, or too little material adds nothing. Switch it off in the dashboard's Agent tab ("Follow-ups from your notes", under the morning notch switch; backed by `AnnouncementPreferences.areBrainSuggestionsEnabled`, key `wisp.announcements.brainSuggestionsEnabled`). Idea borrowed from Sentient OS's Proactive judge; no Sentient code is copied. Test: `./Tests/BrainMorningSuggestions/run.sh` (23 checks, pure logic only; the model call is not exercised).
+When the daily suggestions are built, `BrainMorningSuggestions` (`DynamicIsland/BrainMorningSuggestions.swift`, ~190 lines) shows the local model the Brain pages updated in the last 7 days (about 9k characters) and asks for at most 3 follow-ups, each with a quote from the notes. Code drops any follow-up whose quote is not really in the text the model saw (case, spacing and markdown emphasis ignored), so paraphrased or invented items never appear. Survivors become `brain-…` rows in `MorningBriefingController.buildSuggestions`, placed after the calendar and reminder rows and before routines; clicking one is an ordinary typed question, so anything that sends or changes something still asks first. A call slower than 30 s, an unreachable Ollama, the Brain being off, or too little material adds nothing. Switch it off in the dashboard's Agent tab ("Follow-ups from your notes", under the morning suggestions switch; backed by `AnnouncementPreferences.areBrainSuggestionsEnabled`, key `wisp.announcements.brainSuggestionsEnabled`). Idea borrowed from Sentient OS's Proactive judge; no Sentient code is copied. Test: `./Tests/BrainMorningSuggestions/run.sh` (23 checks, pure logic only; the model call is not exercised).
 
 ### Agent, tools and MCP
 | File | Approx. lines | What it does |
@@ -1722,7 +1709,7 @@ When the morning banner is built, `BrainMorningSuggestions` (`DynamicIsland/Brai
 | `Study/StudyStats.swift` | ~60 | Pure: log entry, today / 7-day / streak. |
 | `Study/StudyDistractionBlocker.swift` | ~170 | App-activation hiding and the browser-tab check (osascript, data: page). |
 | `Study/StudySessionController.swift` | ~260 | Singleton owner: tick, persistence, sound/notification/island hooks, log. |
-| `DynamicIsland/NotchStudyViews.swift` | ~280 | Island side of Study: left-flank glyph, right-flank ring + countdown, hover-panel timer card and one-tap preset launcher. |
+| `DynamicIsland/NotchStudyViews.swift` | ~280 | Island side of Study: left-flank glyph, right-flank ring + countdown, panel timer card. |
 | `WispWindow/Study/StudyPage.swift` | ~560 | Setup, running and finished views, blocklist card, stats. |
 | `WispWindow/Study/StudyDial.swift` | ~200 | Draggable duration dial, progress ring (breathing in breaks), hold-to-confirm button. |
 
@@ -1789,7 +1776,6 @@ When the morning banner is built, `BrainMorningSuggestions` (`DynamicIsland/Brai
 | `Jobs/JobsEngine.swift` / `JobsEngineLiveDependencies.swift` | ~690/~135 | The orchestrator (launch + hourly sync, diff, study-block approval, checklist rebuild, published state for the window and notch) and its live EventKit/network wiring. |
 | `WispWindow/JobsTab.swift` | ~515 | Canvas page (inside Buddies): Canvas setup flow, sync status, change cards, study-block approval, settings. |
 | `WispWindow/WispAdvancedFeaturesPreference.swift` | ~35 | Persisted Advanced features switch (`isEnabledNow` for non-UI code); hides delegation, per-buddy models, sharing and four sections, never buddies. |
-| `DynamicIsland/DailyChecklistView.swift` / `CanvasDiffCardView.swift` | ~130/~100 | The notch's tickable checklist and Canvas change card. |
 
 ### Wisp window, notch and UI
 | File | Approx. lines | What it does |
@@ -1815,10 +1801,10 @@ When the morning banner is built, `BrainMorningSuggestions` (`DynamicIsland/Brai
 | `ShortcutsTab.swift` | ~250 | Settings → Shortcuts: view/rebind the hold chord and hands-free double-tap, toggle hands-free, reset to defaults. Reads/writes `ShortcutBindingStore`. |
 | `ActiveStackReadout.swift` | ~130 | "What's running": configured model/STT/TTS names from Info.plist (Parakeet/Kokoro rows show the download/load state and the Apple engine standing in until ready) plus Ollama residency, for the Wisp window's status pill and Settings → General's What's running card. Also labels perf timings and "Asking …" steps. |
 | `MenuBarMenuController.swift` | ~180 | The menu bar item: the ribbon template icon and a native `NSMenu` rebuilt on open (status line, talk hint, Finish Setup… when a permission is missing, Ask Wisp…, Ask About a Part…, Save Worked Solution… (enabled only with a note or circle on screen), Open Wisp, Chat, Buddies, Pause Listening / Speak Replies / Sound Cues checkmarks, Settings…, Quit); dims the icon while paused. |
-| `NotchWindowController.swift` | ~620 | Hosts the notch HUD in a borderless non-activating `NotchPanel`. Polls `NSEvent.mouseLocation` against fixed hot-zones (with hysteresis) to expand/collapse, and toggles `ignoresMouseEvents` so the window is click-through while collapsed. Force-collapses on `.wispDismissPanel` (so it's out of the way of a skill launch or push-to-talk capture) — except while the workspace is open — and reloads skills when the panel opens. `setWorkspacePage` grows/shrinks the window for the chat/settings workspace and toggles `NotchPanel.allowsBecomingKey`. Owns `NotchViewModel`. |
-| `NotchHUDView.swift` | ~1425 | The notch HUD's SwiftUI content: collapsed pill (the liquid `WispMark` + live state dot) and the hover-expanded quick-panel — shortcuts cheat-sheet, a **SKILLS grid of one-click launcher chips** (each runs its skill via `CompanionManager.runSkill`), active integrations, and a dock-cursor toggle in the header. Pins `.colorScheme(.dark)`; mark/dot/label are driven by `companionManager.islandState`. `DS.*` throughout. |
+| `NotchWindowController.swift` | ~620 | Hosts the notch HUD in a borderless non-activating `NotchPanel`. Polls `NSEvent.mouseLocation` to expand/collapse, keeps the window click-through except over the open panel, gives the box the keyboard on a click (`beginTyping`/`endTyping`), and drops the panel when an answer lands. Force-collapses on `.wispDismissPanel`. Owns `NotchViewModel`. |
+| `NotchHUDView.swift` | ~1160 | The notch HUD: the collapsed wrap/pill and the one-box panel. Pins `.colorScheme(.dark)`; mark and rim are driven by `companionManager.islandState`. |
 | `NotchFileDrop.swift` | ~75 | Drop a file on the notch to add it to the brain: `NotchFileDropView` (a transparent `hitTest`-nil sibling above the hosting view; wrapping it, registering it, or SwiftUI `.onDrop` all failed to receive drags) and `NotchFileDragDetector` (drag-pasteboard change count + held button, so window drags never misfire). `NotchWindowController.updateFileDragState` opens the island under a file drag (brain on only) and `addDroppedFilesToBrain` enqueues supported files on `BrainIngestQueue`, showing the result via `viewModel.fileDropFeedback`. |
-| `ReplyPanelWindowController.swift` | ~300 | Where answers appear by default: a non-activating, never-key card at the top-right of the menu bar screen (`ReplyPanelView`: reply text via `NotchReplyText`, glance card, Copy / Open chat, ✕), sized to its content, shown when `currentReplyText` or `resolvedGlanceCard` is set and hidden on ✕ or `.wispDismissPanel`. `ReplyPanelPreference` (UserDefaults `wisp.replyPanel.isEnabled`, default on; Settings → General → Voice & sound) turns it off, which restores the notch's auto-presented message card. While on, the notch no longer auto-presents or lingers for an answer (hover still shows it) and the 20s lingering-answer expiry is skipped. |
+| `ReplyPanelWindowController.swift` | ~290 | Where answers appear by default: a non-activating card at the top-right of the menu bar screen (`ReplyPanelView`: `AnswerContent`, `AnswerActionRow` and a follow-up `NotchAskBox`, ✕), sized to its content up to 640pt. It takes the keyboard only while the user types in its box. `ReplyPanelPreference` (UserDefaults `wisp.replyPanel.isEnabled`; Settings → General) turns it off, and answers then drop from the notch. Shown when `currentReplyText` or `resolvedGlanceCard` is set, hidden on ✕ or `.wispDismissPanel`; while it is on, the notch's 20s lingering-answer expiry is skipped. |
 | `NotchGeometry.swift` | ~85 | Resolves collapsed/expanded window frames from `NSScreen.safeAreaInsets` + `auxiliaryTop{Left,Right}Area`, with a floating-pill fallback on non-notch Macs. |
 | `DesignSystem.swift` | ~480 | The legacy `DS.*` token **facade**: `DS.Colors`, `DS.Spacing`, `DS.CornerRadius`, `DS.Animation` now forward to the `Wisp*` tokens in `DesignSystem/`, so all existing call sites reskin from one place and `DS.Colors.*` are now adaptive. Also the shared Liquid Glass helpers: `wispNotchGlassSurface(in:)` (fixed dark, notch), `wispGlassSurface(cornerRadius:interactive:)` and `wispGlassCard(cornerRadius:)` (adaptive glass tint, panel + dashboard). |
 | `PerfMetricsRecorder.swift` | ~158 | Per-phase turn timings, medians split by whether a screenshot was attached. |
@@ -1847,7 +1833,8 @@ names forward here.
 | `Components/WispMark.swift` | ~180 | The liquid-ribbon logo. `WispMarkState` drives per-state motion; static mode; clock paused at rest. `CompanionVoiceState.markState` maps to it. |
 | `Components/WispIcon.swift` | ~200 | The Liquid Icon System: `WispIconSymbol` (bespoke single-stroke glyphs + `.system` SF-Symbol fallback), `WispIconState`, rendered by `WispIcon`. |
 | `DynamicIsland/WispIslandState.swift` | ~120 | The 9-state island vocabulary + its mark/label/accent mapping. Derived, not stored — see `CompanionManager.islandState`, which now also drives `.executing` (a browser task reporting progress; step list + Stop in the hover panel, spinner + step count in the right flank) and `.processing` (idle with background tasks running). |
-| `DynamicIsland/NotchWorkspaceView.swift` | ~725 | The notch's quick chat: `NotchWorkspacePage` (.chat), a sidebar of buddies and searchable conversations (Settings / Open Wisp buttons open the window), thread bubbles, the talk pill and a Type field → `askTypedQuestion`. |
+| `DynamicIsland/NotchLines.swift` / `NotchLineList.swift` / `NotchAskBox.swift` | ~60/~290/~95 | Which one line the panel shows (pure), the line and its button, and the typing box. |
+| `DynamicIsland/AnswerViews.swift` | ~195 | An answer and its buttons, shared by the corner card and the notch, plus `CompanionManager.askFromBox` / `dismissCurrentAnswer`. |
 | `DynamicIsland/NotchIslandStyle.swift` | ~125 | `NotchIslandSurfaceStyle` (black default / Liquid Glass), the persisted `NotchIslandStylePreference`, the `wispNotchIslandSurface(in:style:)` modifier, and `WispIslandButtonStyle` (flat subtle fill / white prominent capsule). |
 | `DynamicIsland/NotchConversationSessions.swift` | ~125 | Pure grouping of `AgentTaskRecord` exchanges into sidebar conversations (a ≥30 min pause starts a new one; dictation/background excluded) + search, and `AnswerDisplayText` (machine-tag stripping for stored answers). |
 | `Buddies/BuddyMemory.swift` | ~240 | `BuddyMemoryPolicy` (pure: prompt block, 60-note cap) and `BuddyMemoryStore` (per-buddy markdown files, remember/forget/delete, which notes the buddy wrote, applying a review). |
@@ -1885,7 +1872,7 @@ names forward here.
 | `WispWindow/Buddies/*.swift` | ~1500 | The messenger: `BuddyRailView`, `BuddyChatView`, `BuddyInspectorView`, `BuddyCreationView`, `BuddyHubComponents` (pill/icon buttons, chips, typing dots, ambient backdrop, drop overlay, formatting). |
 | `Buddies/BuddyAvatar.swift` | ~85 | `BuddyAppearance` (the 8 calm colours + tonal gradient) and `BuddyAvatar` (compact `BuddyCharacter`: still at rest, lively while working). |
 | `Buddies/BuddyViews.swift` | ~1285 | `BuddyScheduleEditor`, model/tool editors, `BuddyStatusText` and `BuddyActionsMenuItems` (shared by the window list's right-click menu and the page's ⋯ menu), `BuddyDetailView` (the whole stored thread, editable job, inline clear/delete confirmation since the notch panel can't host sheets; marks the buddy read while open) and `NewBuddyForm` (with starter jobs). |
-| `DynamicIsland/MorningBriefing.swift` | ~255 | The morning notch: `MorningSuggestion`, the pure `MorningSuggestionBuilder` and `MorningBriefingSchedule` (once a day, daytime, user present), and `MorningBriefingController` (1-min check, pending suggestions, `presentationSequenceNumber` the notch drops the banner on, `perform`). |
+| `DynamicIsland/MorningBriefing.swift` | ~255 | The day's suggestions: `MorningSuggestion`, the pure `MorningSuggestionBuilder` and `MorningBriefingSchedule` (once a day, daytime, user present), and `MorningBriefingController` (1-min check, pending suggestions). |
 | `DynamicIsland/QuietModeMonitor.swift` | ~280 | Quiet mode: `QuietModeDetection` (CoreAudio processes capturing input, CoreMediaIO camera running, system-listener filter) and the polling `QuietModeMonitor` publishing `activeQuietReason`. |
 | `DynamicIsland/FinishedWorkInbox.swift` | ~55 | Unseen finished background task ids behind the notch's "N new" badge and NEW section (in-memory, cap 5). |
 | `DynamicIsland/AnnouncementPreferences.swift` | ~50 | UserDefaults switches for morning suggestions and quiet-on-calls (both default on). |
@@ -1962,6 +1949,7 @@ running):
 ./Tests/AutomationEngine/run.sh          # engine with fakes: unattended tool policy, approvals, privacy, test runs
 ./Tests/AutomationMigration/run.sh       # routines/buddy jobs/Jobs -> automations, incremental
 ./Tests/HeldActions/run.sh               # actions saved for the user's OK: what may wait, limits, expiry, one approval is one run
+./Tests/NotchLines/run.sh                # The notch: which one line shows under the box, what folds behind "N more"
 ./Tests/ChatFirst/run.sh                 # The window: where a chat ends, which one shows, past chats by day, what ⌘K finds or asks
 ./Tests/JobsPage/run.sh                  # Jobs page: each job in exactly one group, order, which run a row reports
 ./Tests/AutomationQuickAdd/run.sh        # quick add: automation vs ordinary question

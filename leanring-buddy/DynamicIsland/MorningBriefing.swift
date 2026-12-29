@@ -2,20 +2,16 @@
 //  MorningBriefing.swift
 //  leanring-buddy
 //
-//  The "morning notch": the first time the user is at the Mac each day, a
-//  banner drops out of the notch — "I can do 5 things for you today" — with
-//  Dismiss and Show me. Show me opens the notch panel on a TODAY list; each row
-//  runs with one click. If the banner is ignored it tucks into a small ✦ count
-//  beside the notch until dismissed.
+//  The day's suggestions: the first time the user is at the Mac each day, a few things Wisp can do
+//  are listed under "Suggested" on the main page. A row runs with one click; Dismiss clears them
+//  until tomorrow. Nothing drops out of the notch for them.
 //
-//  The suggestions are built deterministically, with no model call: today's
-//  meetings and due reminders (only when that access was already granted —
-//  this never prompts), then the user's pinned and recently used routines. A
-//  3B local model inventing "things I could do" each morning would be slow to
-//  produce and hard to trust; these are all things Wisp can actually do.
+//  Built with no model call: today's meetings and due reminders (only when that access was already
+//  given, this never prompts), then the user's favourite and recently used routines. The one
+//  exception is `BrainMorningSuggestions`, which quotes the user's notes.
 //
-//  It waits while `QuietModeMonitor` says the user is on a call, and can be
-//  turned off in the dashboard's Agent tab (`AnnouncementPreferences`).
+//  It waits while `QuietModeMonitor` says the user is on a call, and can be turned off in
+//  Settings → Agent (`AnnouncementPreferences`).
 //
 
 import AppKit
@@ -119,7 +115,7 @@ enum MorningSuggestionBuilder {
     }
 }
 
-/// When the banner may appear: once per calendar day, during the day, only
+/// When the suggestions are made: once per calendar day, during the day, only
 /// once the user is actually at the Mac (so it isn't waiting, stale, on an
 /// empty room at 6am).
 enum MorningBriefingSchedule {
@@ -165,100 +161,54 @@ final class MorningBriefingController: ObservableObject {
     /// briefing to show.
     @Published private(set) var pendingSuggestions: [MorningSuggestion] = []
 
-    /// Bumped each time a briefing is freshly presented, so the notch can drop
-    /// the banner for it. A plain "has suggestions" flag can't do that — the
-    /// notch must open once when the briefing arrives, not every time it reopens.
-    @Published private(set) var presentationSequenceNumber = 0
-
-    /// True from the day's first presentation of the Jobs checklist until the user
-    /// dismisses the compact card. The checklist itself lives in `JobsEngine`; this
-    /// only says whether the notch should drop it down once, like the old banner.
-    @Published private(set) var isChecklistBannerPending = false
-
-    private static let lastChecklistPresentedDayUserDefaultsKey = "wisp.morningBriefing.lastChecklistPresentedDay"
-
     private var checkTimer: Timer?
     private var isBuildingBriefing = false
-    private var latestDiffObserver: AnyCancellable?
 
     private init() {}
 
-    var hasPendingBriefing: Bool { !pendingSuggestions.isEmpty }
-
     /// Starts the once-a-minute check. Safe to call more than once.
     func start() {
-        // No banner in demo mode: it would build suggestions from the real calendar.
+        // None in demo mode: it would build suggestions from the real calendar.
         guard checkTimer == nil, !WispDemoMode.isOn else { return }
         let timer = Timer(timeInterval: Self.checkIntervalSeconds, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.presentIfDue()
+                self?.buildIfDue()
             }
         }
         timer.tolerance = 10
         RunLoop.main.add(timer, forMode: .common)
         checkTimer = timer
 
-        // A Canvas sync that changed something drops its one-line card from the
-        // notch. An empty diff is never published as non-nil, so a quiet sync
-        // never gets here. Quiet mode holds the card back to the hover panel.
-        latestDiffObserver = JobsEngine.shared.$latestDiff
-            .removeDuplicates()
-            .sink { [weak self] latestDiff in
-                guard latestDiff != nil, !QuietModeMonitor.shared.isQuiet else { return }
-                self?.presentationSequenceNumber += 1
-            }
-
-        presentIfDue()
+        buildIfDue()
     }
 
-    /// The dashboard's "Show now" — builds and presents today's briefing on
-    /// demand, ignoring the once-a-day schedule (but not the on/off switch).
-    func presentNow() {
-        Task { await buildAndPresentBriefing() }
+    /// Settings' "Show now": makes today's suggestions again, ignoring the once-a-day schedule (but
+    /// not the on/off switch).
+    func buildNow() {
+        Task { await buildSuggestions() }
     }
 
     func dismiss() {
         pendingSuggestions = []
     }
 
-    func dismissChecklistBanner() {
-        isChecklistBannerPending = false
-    }
-
-    /// Runs one suggestion and takes it off the list; when the last one goes,
-    /// the briefing is done.
-    func perform(_ suggestion: MorningSuggestion, companionManager: CompanionManager) {
+    /// Takes a suggestion off the list as it runs.
+    func remove(_ suggestion: MorningSuggestion) {
         pendingSuggestions.removeAll { $0.id == suggestion.id }
-        switch suggestion.action {
-        case .connectCalendar:
-            Task {
-                // `snapshot` requests access when it hasn't been decided; the
-                // result itself isn't needed here.
-                _ = try? await CalendarDataProvider.shared.snapshot()
-                presentNow()
-            }
-        case .runRoutine(let routineID):
-            companionManager.runRoutine(withID: routineID)
-        case .askQuestion(let question):
-            // Clear Wisp's own surfaces first and let them animate out, as a
-            // routine does, so a screenshot (if the turn takes one) shows the
-            // user's work rather than the notch.
-            NotificationCenter.default.post(name: .wispDismissPanel, object: nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                companionManager.askTypedQuestion(question)
-            }
+    }
+
+    /// The user's click is what asks macOS for Calendar access; the list is then made again with
+    /// today's meetings.
+    func connectCalendar(_ suggestion: MorningSuggestion) {
+        remove(suggestion)
+        Task {
+            _ = try? await CalendarDataProvider.shared.snapshot()
+            buildNow()
         }
     }
 
-    private func presentIfDue() {
+    private func buildIfDue() {
         guard !QuietModeMonitor.shared.isQuiet else { return }
-
-        // The Jobs checklist replaces the generic suggestions banner: when there is
-        // a checklist for today, drop that once instead and skip the suggestions.
-        if JobsEngine.shared.hasChecklist {
-            presentChecklistIfDue()
-            return
-        }
 
         guard AnnouncementPreferences.shared.areMorningSuggestionsEnabled,
               !isBuildingBriefing else { return }
@@ -275,32 +225,7 @@ final class MorningBriefingController: ObservableObject {
             secondsSinceLastUserInput: secondsSinceLastUserInput
         ) else { return }
 
-        Task { await buildAndPresentBriefing() }
-    }
-
-    /// Same once-a-day, user-is-present rules as the suggestions banner, with its
-    /// own "last presented" day so the two never block each other.
-    private func presentChecklistIfDue() {
-        // The same switch governs the checklist drop: it is the morning notch.
-        guard AnnouncementPreferences.shared.areMorningSuggestionsEnabled else { return }
-        let secondsSinceLastUserInput = CGEventSource.secondsSinceLastEventType(
-            .combinedSessionState,
-            eventType: CGEventType(rawValue: ~0)!
-        )
-        let now = Date()
-        guard MorningBriefingSchedule.shouldPresent(
-            now: now,
-            calendar: .current,
-            lastPresentedDayKey: UserDefaults.standard.string(forKey: Self.lastChecklistPresentedDayUserDefaultsKey),
-            secondsSinceLastUserInput: secondsSinceLastUserInput
-        ) else { return }
-
-        UserDefaults.standard.set(
-            MorningBriefingSchedule.dayKey(for: now, calendar: .current),
-            forKey: Self.lastChecklistPresentedDayUserDefaultsKey
-        )
-        isChecklistBannerPending = true
-        presentationSequenceNumber += 1
+        Task { await buildSuggestions() }
     }
 
     /// Evidence-checked follow-ups from the Brain pages updated this week (see
@@ -324,11 +249,9 @@ final class MorningBriefingController: ObservableObject {
         return candidates.map(BrainMorningSuggestions.suggestionRow(for:))
     }
 
-    private func buildAndPresentBriefing() async {
-        // Presented on demand ("Show now") still defers to a real checklist.
+    private func buildSuggestions() async {
         guard AnnouncementPreferences.shared.areMorningSuggestionsEnabled,
-              !isBuildingBriefing,
-              !JobsEngine.shared.hasChecklist else { return }
+              !isBuildingBriefing else { return }
         isBuildingBriefing = true
         defer { isBuildingBriefing = false }
 
@@ -359,9 +282,6 @@ final class MorningBriefingController: ObservableObject {
         let combinedSuggestions = Array(
             (otherSuggestions + brainSuggestions + routineSuggestions).prefix(MorningSuggestionBuilder.maximumSuggestions)
         )
-        guard !combinedSuggestions.isEmpty else { return }
-
         pendingSuggestions = combinedSuggestions
-        presentationSequenceNumber += 1
     }
 }

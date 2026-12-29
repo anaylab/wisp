@@ -1597,13 +1597,6 @@ final class CompanionManager: ObservableObject {
         }
     }
 
-    /// The notch reply's "Follow up" action. Opens the text composer; no extra
-    /// plumbing is needed for context because `conversationTranscript` already
-    /// carries the recent turns into the next request.
-    func beginFollowUpQuestion() {
-        openTextComposer(keepingFocusedScreenRegion: true)
-    }
-
     // MARK: - Conversation in the Wisp window
 
     /// Lifts the conversation out of the notch into the Wisp window's Chat page —
@@ -1618,13 +1611,11 @@ final class CompanionManager: ObservableObject {
         openTextComposer()
     }
 
-    /// Today's ask bar and the Chat page: runs a typed question exactly as the
-    /// text composer does. Today closes the window first so the screenshot
-    /// shows the user's work rather than Wisp's own window.
-    func askTypedQuestion(_ typedQuestion: String) {
-        // Today's ask bar and the Chat page are fresh questions about the whole
-        // screen, not follow-ups about a part chosen earlier.
-        clearFocusedScreenRegion()
+    /// The Wisp window's box, the command bar and the notch's box: runs a typed question exactly as
+    /// the text composer does. A follow-up typed under an answer stays about the part of the screen
+    /// chosen earlier; any other question is about the whole screen.
+    func askTypedQuestion(_ typedQuestion: String, keepingFocusedScreenRegion: Bool = false) {
+        if !keepingFocusedScreenRegion { clearFocusedScreenRegion() }
         submitTextComposerQuery(typedQuestion)
     }
 

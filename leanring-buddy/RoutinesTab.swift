@@ -128,7 +128,7 @@ struct RoutinesTab: View {
             parts.append(hiddenAppCount > 0 ? "\(shownAppNames) +\(hiddenAppCount)" : shownAppNames)
         }
         if routine.isPinnedInNotch {
-            parts.append("In the notch")
+            parts.append("Always suggested")
         }
         return parts.isEmpty ? "Run from the dashboard" : parts.joined(separator: " · ")
     }
@@ -336,10 +336,10 @@ struct RoutinesTab: View {
                 if let pinnedBinding = editedRoutineBinding(\.isPinnedInNotch) {
                     Toggle(isOn: pinnedBinding) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Always show in the notch")
+                            Text("Always suggest it")
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(DS.Colors.textPrimary)
-                            Text("Otherwise only in the apps below.")
+                            Text("Otherwise only when you ran it in the last two weeks.")
                                 .font(.system(size: 11))
                                 .foregroundStyle(DS.Colors.textSecondary)
                         }

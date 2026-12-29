@@ -3,8 +3,8 @@
 //  leanring-buddy
 //
 //  Hosts Wisp's notch HUD in a borderless, non-activating panel at the top of
-//  the primary screen. It mirrors the discipline of OverlayWindow — never
-//  becomes key or main, joins all Spaces, floats above other windows.
+//  the primary screen. Like OverlayWindow it joins all Spaces and floats above
+//  other windows; it takes the keyboard only while the user types in its box.
 //
 //  The window is a FIXED size (the expanded panel's bounds) and never moves.
 //  This is deliberate: an earlier version resized the window on hover, but that
@@ -31,11 +31,8 @@ import SwiftUI
 @MainActor
 final class NotchViewModel: ObservableObject {
     @Published var isExpanded: Bool = false
-    /// When the island is expanded, whether it shows the FULL panel (header
-    /// controls, activity, Chat/Manage — a deliberate hover) or the compact
-    /// MESSAGE card (just the reply/glance card — an auto-presented answer). The
-    /// message form is deliberately small so a short reply doesn't drop a whole
-    /// dashboard from the notch.
+    /// Whether the user opened the panel, or has pointed at one that opened by itself with an
+    /// answer. The layout is the same either way.
     @Published var isFullPanel: Bool = false
     /// Whether this screen physically has a notch. When it does, the island's
     /// content is inset below the notch so the camera housing never covers it.
@@ -43,20 +40,14 @@ final class NotchViewModel: ObservableObject {
     /// The collapsed pill's size — matches the physical notch when there is one.
     @Published var collapsedSize: CGSize = CGSize(width: 180, height: 32)
     /// The expanded quick panel's size.
-    @Published var expandedSize: CGSize = CGSize(width: 360, height: 404)
-    /// The window's current size: the quick panel's bounds normally, the
-    /// workspace's while chat or settings is open. The SwiftUI root fills it.
-    @Published var windowSize: CGSize = CGSize(width: 360, height: 404)
-    /// The chat or settings page open in the notch's large surface, or nil.
-    @Published var workspacePage: NotchWorkspacePage?
-    /// Set by the controller: asks it to open a workspace page (or close the
-    /// workspace with nil), since that also resizes the window and moves focus.
-    var requestWorkspacePage: ((NotchWorkspacePage?) -> Void)?
+    @Published var expandedSize: CGSize = CGSize(width: 360, height: 460)
 
-    /// The notch's large surface — chat and settings.
-    static let workspaceSize = CGSize(width: 760, height: 480)
+    /// How tall the dropped surface really is, reported by the view. Not published: nothing draws from it.
+    var droppedHeight: CGFloat = 0
+    /// Whether the panel's lines include the finished-work one, reported by `NotchLineList`.
+    var isFinishedWorkOnShow = false
 
-    var isWorkspaceOpen: Bool { workspacePage != nil }
+    let askBox = AskBoxModel()
 
     /// A file is being dragged near the notch and would be added to the brain.
     @Published var isFileDragNearby: Bool = false
@@ -82,11 +73,7 @@ final class NotchWindowController {
     /// happens to hover the notch, which is why silent mode looked broken.
     private var replyPresentationObserver: AnyCancellable?
     private var cardPresentationObserver: AnyCancellable?
-    /// Drops the morning suggestions banner out of the notch when a briefing arrives.
-    private var morningBriefingPresentationObserver: AnyCancellable?
-    /// Marks the "new" background results seen once the user has opened the
-    /// full panel (where they are listed) and then closed it again.
-    private var finishedWorkSeenObserver: AnyCancellable?
+    private var resignKeyObserver: NSObjectProtocol?
 
     /// Hover is ignored until this moment. Set when the HUD is force-collapsed
     /// (e.g. a skill was launched) so the click that triggered it — or the
@@ -107,9 +94,12 @@ final class NotchWindowController {
     private var answerLingeringSinceDate: Date?
     private let lingeringAnswerExpirySeconds: TimeInterval = 20
 
-    /// The expanded panel's fixed size. Kept compact — it holds the scrollable
-    /// answer surface, live activity and the footer, and the answer surface scrolls rather than growing the window.
-    private let panelSize = CGSize(width: 360, height: 404)
+    /// The expanded panel's fixed size. A long answer scrolls inside it rather than growing the window.
+    private let panelSize = CGSize(width: 360, height: 460)
+
+    /// The tallest the surface has been since it opened, so the panel doesn't close under the
+    /// pointer when its content gets shorter.
+    private var tallestDroppedHeightSinceOpening: CGFloat = 0
 
     /// Extra slack added around the panel so a small overshoot at the edge does
     /// not immediately collapse it — the hysteresis that keeps the hover stable.
@@ -125,17 +115,6 @@ final class NotchWindowController {
     /// The panel opens only once it has stayed inside for `hoverOpenDwellSeconds`.
     private var cursorEnteredCollapsedZoneDate: Date?
 
-    /// When the cursor left the open workspace, or nil while it's inside. The
-    /// workspace closes after a short grace outside, so a brief overshoot while
-    /// reaching for its edge doesn't slam it shut.
-    private var cursorLeftWorkspaceDate: Date?
-    private let workspaceCloseGraceSeconds: TimeInterval = 0.6
-
-    /// The pending shrink back to the quick panel's size after the workspace
-    /// closes — delayed so the collapse animates inside the still-large window.
-    private var workspaceCloseResizeWorkItem: DispatchWorkItem?
-    private var closeWorkspaceObserver: NSObjectProtocol?
-
     init(companionManager: CompanionManager) {
         self.companionManager = companionManager
     }
@@ -147,8 +126,8 @@ final class NotchWindowController {
         if let dismissObserver {
             NotificationCenter.default.removeObserver(dismissObserver)
         }
-        if let closeWorkspaceObserver {
-            NotificationCenter.default.removeObserver(closeWorkspaceObserver)
+        if let resignKeyObserver {
+            NotificationCenter.default.removeObserver(resignKeyObserver)
         }
         hoverPollTimer?.invalidate()
     }
@@ -206,10 +185,8 @@ final class NotchWindowController {
         viewModel.collapsedSize = geometry.collapsedPillSize
         viewModel.hasNotch = geometry.hasNotch
         viewModel.expandedSize = panelSize
-        viewModel.windowSize = panelSize
-        viewModel.requestWorkspacePage = { [weak self] requestedPage in
-            self?.setWorkspacePage(requestedPage)
-        }
+        viewModel.askBox.beginTyping = { [weak self] in self?.beginTyping() }
+        viewModel.askBox.endTyping = { [weak self] in self?.endTyping() }
 
         let notchHUDView = NotchHUDView(
             viewModel: viewModel,
@@ -261,9 +238,21 @@ final class NotchWindowController {
         panelContentContainerView.addSubview(fileDropView)
         notchPanel.contentView = panelContentContainerView
         notchPanel.onEscapePressed = { [weak self] in
-            self?.setWorkspacePage(nil)
+            guard let self else { return }
+            self.endTyping()
+            self.viewModel.isExpanded = false
+            self.viewModel.isFullPanel = false
+            self.presentationHoldUntil = .distantPast
+            // The pointer is still over the notch; don't reopen straight away.
+            self.hoverSuspendedUntil = Date().addingTimeInterval(0.6)
         }
         self.panel = notchPanel
+        // A click in another app takes the keyboard there, so the box goes back to plain text.
+        resignKeyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: notchPanel, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.endTyping() }
+        }
 
         // The window itself never resizes; it only stops being click-through
         // while the panel is open so its buttons can be used. Opening the panel
@@ -290,8 +279,6 @@ final class NotchWindowController {
             .sink { [weak self] replyText in
                 let trimmed = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { return }
-                // The open workspace's chat already shows the answer as it lands.
-                guard self?.viewModel.isWorkspaceOpen == false else { return }
                 // Answers live in the on-screen reply panel, not the island.
                 guard !ReplyPanelPreference.shared.isEnabled else { return }
                 self?.autoPresentAnswer(readingLength: trimmed.count)
@@ -302,35 +289,8 @@ final class NotchWindowController {
         cardPresentationObserver = companionManager.$resolvedGlanceCard
             .sink { [weak self] resolvedGlanceCard in
                 guard resolvedGlanceCard != nil else { return }
-                guard self?.viewModel.isWorkspaceOpen == false else { return }
                 guard !ReplyPanelPreference.shared.isEnabled else { return }
                 self?.autoPresentAnswer(readingLength: 0)
-            }
-
-        // A fresh morning briefing drops its banner from the notch — but only
-        // onto an idle notch. Mid-turn, or with an answer still up, it would
-        // bury what the user is looking at; it waits in the flank's ✦ count and
-        // the hover panel's TODAY list instead.
-        morningBriefingPresentationObserver = MorningBriefingController.shared.$presentationSequenceNumber
-            .removeDuplicates()
-            .dropFirst()
-            .sink { [weak self] _ in
-                guard let self else { return }
-                let isNotchShowingAnswer = !self.companionManager.currentReplyText
-                    .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    || self.companionManager.resolvedGlanceCard != nil
-                guard self.companionManager.voiceState == .idle,
-                      !isNotchShowingAnswer,
-                      !self.viewModel.isWorkspaceOpen else { return }
-                self.autoPresentMorningBriefing()
-            }
-
-        finishedWorkSeenObserver = viewModel.$isFullPanel
-            .removeDuplicates()
-            .dropFirst()
-            .sink { isFullPanel in
-                guard !isFullPanel else { return }
-                FinishedWorkInbox.shared.markAllSeen()
             }
 
         // When the app clears its surfaces off the screen (a skill launching, a
@@ -344,14 +304,7 @@ final class NotchWindowController {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                // The workspace is where the user is talking to Wisp, so a turn
-                // starting (push-to-talk posts this) must not close it — Wisp's
-                // own windows are left out of the screenshot anyway. Only drop
-                // the auto-present hold so it can't reopen the quick panel.
-                if self.viewModel.isWorkspaceOpen {
-                    self.presentationHoldUntil = .distantPast
-                    return
-                }
+                self.endTyping()
                 self.viewModel.isExpanded = false
                 self.viewModel.isFullPanel = false
                 // A dismiss means the current answer surface is being cleared off
@@ -362,18 +315,6 @@ final class NotchWindowController {
                 // dismiss just closed (e.g. over the screenshot being captured).
                 self.presentationHoldUntil = .distantPast
                 self.hoverSuspendedUntil = Date().addingTimeInterval(1.0)
-            }
-        }
-
-        // Anything that needs the notch's workspace out of the way (e.g. the
-        // Agent page's "Show now", which drops the morning banner) posts this.
-        closeWorkspaceObserver = NotificationCenter.default.addObserver(
-            forName: .wispCloseNotchWorkspace,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.setWorkspacePage(nil)
             }
         }
 
@@ -396,88 +337,24 @@ final class NotchWindowController {
 
     private func positionWindow() {
         guard let panel, let geometry = currentGeometry() else { return }
-        panel.setFrame(geometry.expandedWindowFrame(size: viewModel.windowSize), display: true)
+        panel.setFrame(geometry.expandedWindowFrame(size: panelSize), display: true)
     }
 
-    // MARK: - Workspace (chat + settings in the notch)
+    // MARK: - Typing in the box
 
-    /// Opens a workspace page, switches between pages, or closes the workspace
-    /// (nil). Unlike hover, this is a deliberate click, so resizing the window
-    /// here can't feed back into the hover detection the way the old
-    /// resize-on-hover did. The window grows before the morph starts and shrinks
-    /// only after the collapse has animated, so neither is ever clipped.
-    private func setWorkspacePage(_ requestedPage: NotchWorkspacePage?) {
-        guard let panel, let geometry = currentGeometry() else { return }
-
-        if let requestedPage {
-            workspaceCloseResizeWorkItem?.cancel()
-            workspaceCloseResizeWorkItem = nil
-            if !viewModel.isWorkspaceOpen {
-                viewModel.windowSize = NotchViewModel.workspaceSize
-                panel.setFrame(geometry.expandedWindowFrame(size: NotchViewModel.workspaceSize), display: true)
-                // Typing (the Type field, search, dictionary words) needs key
-                // focus. A non-activating panel can take it without activating
-                // Wisp, so the user's app stays the active one.
-                panel.allowsBecomingKey = true
-            }
-            presentationHoldUntil = .distantPast
-            cursorLeftWorkspaceDate = nil
-            viewModel.workspacePage = requestedPage
-            viewModel.isExpanded = true
-            viewModel.isFullPanel = true
-            return
-        }
-
-        guard viewModel.isWorkspaceOpen else { return }
-        viewModel.workspacePage = nil
-        viewModel.isExpanded = false
-        viewModel.isFullPanel = false
-        panel.allowsBecomingKey = false
-        cursorLeftWorkspaceDate = nil
-        // Don't let the cursor, still near the notch, reopen the quick panel
-        // the instant the workspace closes.
-        hoverSuspendedUntil = Date().addingTimeInterval(0.6)
-        performHUDHaptic()
-
-        let shrinkWindowWorkItem = DispatchWorkItem { [weak self] in
-            guard let self, let panel = self.panel, !self.viewModel.isWorkspaceOpen else { return }
-            self.viewModel.windowSize = self.panelSize
-            self.positionWindow()
-            // Hand the keyboard back: ordering the key panel out and in makes the
-            // window server return key focus to the user's app, and with
-            // `allowsBecomingKey` off it can't take it back.
-            if panel.isKeyWindow {
-                panel.orderOut(nil)
-                panel.orderFrontRegardless()
-            }
-        }
-        workspaceCloseResizeWorkItem = shrinkWindowWorkItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: shrinkWindowWorkItem)
+    /// Only a click in the box gets here. The panel is non-activating, so the user's app stays the
+    /// active one while the panel has the keyboard; no other click may make it key, or Insert
+    /// would have nowhere to type.
+    private func beginTyping() {
+        guard let panel, !viewModel.askBox.isTyping else { return }
+        panel.takeKeyboard()
+        viewModel.askBox.isTyping = true
     }
 
-    /// While the workspace is open it stays open as long as the cursor is over
-    /// it, the user is typing in it, a turn is listening, or a mouse button is
-    /// held (e.g. a scroll-bar drag that strays outside); otherwise it closes
-    /// after a short grace outside.
-    private func updateWorkspaceHover(geometry: NotchGeometry, mouseLocation: CGPoint) {
-        let workspaceZone = geometry.expandedWindowFrame(size: NotchViewModel.workspaceSize)
-            .insetBy(dx: -expandedZoneMargin, dy: -expandedZoneMargin)
-        let isTypingInWorkspace = panel?.isKeyWindow == true && panel?.firstResponder is NSText
-        let shouldStayOpen = workspaceZone.contains(mouseLocation)
-            || isTypingInWorkspace
-            || companionManager.voiceState == .listening
-            || NSEvent.pressedMouseButtons != 0
-        if shouldStayOpen {
-            cursorLeftWorkspaceDate = nil
-            return
-        }
-        guard let cursorLeftWorkspaceDate else {
-            self.cursorLeftWorkspaceDate = Date()
-            return
-        }
-        if Date().timeIntervalSince(cursorLeftWorkspaceDate) >= workspaceCloseGraceSeconds {
-            setWorkspacePage(nil)
-        }
+    private func endTyping() {
+        guard let panel, viewModel.askBox.isTyping else { return }
+        viewModel.askBox.isTyping = false
+        panel.giveBackKeyboard()
     }
 
     // MARK: - Hover from the mouse position
@@ -520,11 +397,6 @@ final class NotchWindowController {
 
         if updateFileDragState(geometry: geometry, mouseLocation: mouseLocation) { return }
 
-        if viewModel.isWorkspaceOpen {
-            updateWorkspaceHover(geometry: geometry, mouseLocation: mouseLocation)
-            return
-        }
-
         // While an answer is being auto-presented, the panel stays open on its
         // own regardless of hover. Once the hold expires the normal hover logic
         // resumes, so if the cursor is over the panel it stays open and
@@ -532,19 +404,22 @@ final class NotchWindowController {
         let isWithinPresentationHold = Date() < presentationHoldUntil
 
         if viewModel.isExpanded {
-            // Hovering the surface is a deliberate look — upgrade a compact
-            // auto-presented message to the full panel (skills, toggles, …). This
-            // runs even during a presentation hold so a hover always reveals more.
-            if !viewModel.isFullPanel, expandedHotZone(geometry).contains(mouseLocation) {
+            tallestDroppedHeightSinceOpening = max(tallestDroppedHeightSinceOpening, viewModel.droppedHeight)
+            let isPointerOverPanel = expandedHotZone(geometry).contains(mouseLocation)
+            // The window is taller than the panel usually is. Below it, clicks belong to the app underneath.
+            if let panel, panel.ignoresMouseEvents == isPointerOverPanel { panel.ignoresMouseEvents = !isPointerOverPanel }
+            if !viewModel.isFullPanel, isPointerOverPanel {
                 viewModel.isFullPanel = true
             }
-            if isWithinPresentationHold { return }
-            if !expandedHotZone(geometry).contains(mouseLocation) {
+            // A held button is a selection or a scroll that strayed outside.
+            if isWithinPresentationHold || viewModel.askBox.isTyping || NSEvent.pressedMouseButtons != 0 { return }
+            if !isPointerOverPanel {
                 viewModel.isExpanded = false
                 viewModel.isFullPanel = false
                 performHUDHaptic()
             }
         } else {
+            tallestDroppedHeightSinceOpening = 0
             // A collapsed panel during an active hold means something closed it
             // (e.g. a display change) — re-open it so the answer stays visible.
             if isWithinPresentationHold {
@@ -578,7 +453,7 @@ final class NotchWindowController {
     private func updateFileDragState(geometry: NotchGeometry, mouseLocation: CGPoint) -> Bool {
         let isFileDragInProgress = fileDragDetector.isFileDragInProgress()
         if !isFileDragInProgress { exitFileDragPanelMode() }
-        guard isFileDragInProgress, BrainPreferences.shared.isBrainEnabled, !viewModel.isWorkspaceOpen else {
+        guard isFileDragInProgress, BrainPreferences.shared.isBrainEnabled else {
             if viewModel.isFileDragNearby { viewModel.isFileDragNearby = false }
             return false
         }
@@ -619,7 +494,7 @@ final class NotchWindowController {
     private func exitFileDragPanelMode() {
         guard let panel, let normalPanelLevel else { return }
         panel.level = normalPanelLevel
-        panel.allowsBecomingKey = viewModel.isWorkspaceOpen
+        panel.allowsBecomingKey = viewModel.askBox.isTyping
         self.normalPanelLevel = nil
     }
 
@@ -706,29 +581,11 @@ final class NotchWindowController {
         // The turn that produced this answer began with a force-collapse that
         // briefly suspends hover; clear that so the answer can open immediately.
         hoverSuspendedUntil = .distantPast
-        // An answer auto-presents as the COMPACT message, not the full panel — a
-        // short reply shouldn't drop a whole dashboard. A deliberate hover upgrades
-        // it to the full panel (see the hover logic above).
         viewModel.isFullPanel = false
         if !viewModel.isExpanded {
             viewModel.isExpanded = true
             performHUDHaptic()
         }
-    }
-
-    /// Opens the compact morning banner and holds it long enough to notice and
-    /// decide on. A hover upgrades it to the full panel's TODAY list, like an
-    /// answer; left alone, it tucks back into the notch's ✦ count.
-    private func autoPresentMorningBriefing() {
-        let morningBannerHoldSeconds: TimeInterval = 30
-        presentationHoldUntil = Date().addingTimeInterval(morningBannerHoldSeconds)
-        hoverSuspendedUntil = .distantPast
-        viewModel.isFullPanel = false
-        if !viewModel.isExpanded {
-            viewModel.isExpanded = true
-            performHUDHaptic()
-        }
-        WispSoundPlayer.shared.play(.reply)
     }
 
     /// A light, smooth "alignment" tick when the HUD opens or closes — the same
@@ -775,7 +632,8 @@ final class NotchWindowController {
     /// The visible panel rect plus a hysteresis margin.
     private func expandedHotZone(_ geometry: NotchGeometry) -> CGRect {
         let width = panelSize.width + expandedZoneMargin * 2
-        let height = panelSize.height + expandedZoneMargin
+        let surfaceHeight = min(max(tallestDroppedHeightSinceOpening, geometry.collapsedPillSize.height), panelSize.height)
+        let height = surfaceHeight + expandedZoneMargin
         let originX = geometry.screenFrame.midX - width / 2
         let originY = geometry.screenFrame.maxY - height
         return CGRect(x: originX, y: originY, width: width, height: height)
@@ -791,15 +649,28 @@ final class NotchWindowController {
     }
 }
 
-/// Non-activating panel that never steals focus — except while the notch's
-/// workspace (chat + settings) is open, when it may become key so its text
-/// fields take typing. Being non-activating, it takes key focus without
-/// activating Wisp, so the user's app stays in front.
+/// Non-activating panel that never steals focus, except while the user types in its box. It then
+/// takes the keyboard without activating Wisp, so the user's app stays in front. Used by the notch
+/// and by the corner card (`ReplyPanelWindowController`).
 final class NotchPanel: NSPanel {
-    /// Turned on by the controller only while the workspace is open.
+    /// Turned on by the controller only while the user types.
     var allowsBecomingKey = false
-    /// Esc while the panel is key (the workspace is open and focused).
+    /// Esc while the panel has the keyboard.
     var onEscapePressed: (() -> Void)?
+
+    func takeKeyboard() {
+        allowsBecomingKey = true
+        makeKey()
+    }
+
+    func giveBackKeyboard() {
+        allowsBecomingKey = false
+        // Ordering the key panel out and in makes the window server return the keyboard to the user's app.
+        if isKeyWindow {
+            orderOut(nil)
+            orderFrontRegardless()
+        }
+    }
 
     override var canBecomeKey: Bool { allowsBecomingKey }
     override var canBecomeMain: Bool { false }

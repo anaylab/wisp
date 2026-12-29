@@ -32,8 +32,6 @@ extension Notification.Name {
     /// Collapses the notch's quick panel and any other transient surface, e.g.
     /// when push-to-talk starts or the Wisp window opens.
     static let wispDismissPanel = Notification.Name("wispDismissPanel")
-    /// Closes the chat workspace in the notch, if it's open.
-    static let wispCloseNotchWorkspace = Notification.Name("wispCloseNotchWorkspace")
 }
 
 /// The Wisp window's sidebar destinations, in sidebar order.
@@ -353,10 +351,8 @@ final class WispWindowRouter: ObservableObject {
 @MainActor
 enum WispWindowNavigator {
     static func open(_ page: WispPage) {
-        // The notch's quick panel and chat workspace get out of the way: the
-        // window is now where the user is working.
+        // The notch's panel gets out of the way: the window is now where the user is working.
         NotificationCenter.default.post(name: .wispDismissPanel, object: nil)
-        NotificationCenter.default.post(name: .wispCloseNotchWorkspace, object: nil)
         WispWindowRouter.shared.select(page)
         WispWindowController.shared?.showWindow()
     }
