@@ -183,6 +183,32 @@ check(EmailAddressList.problemBeforeSending(EmailDraftFields(toField: "s@x.io", 
 check(EmailAddressList.problemBeforeSending(EmailDraftFields(toField: "s@x.io", body: "  ")) == "The email is empty.", "empty body")
 check(EmailAddressList.problemBeforeSending(EmailDraftFields(toField: "s@x.io", body: "hi")) == nil, "ready to send")
 
+// MARK: - Replying in Mail
+
+func mailOutput(own: String = "me@home.org,", _ messages: [[String]]) -> String {
+    ([own] + messages.map { $0.joined(separator: "\u{1F}") }).joined(separator: "\u{1E}") + "\n"
+}
+// What Mail's window shares: the sender's name at most, never the address.
+let mailHeader = "\u{FFFC}\nRe: Garden  club picnic\nTo: \u{FFFC}\nSee you there! Ask pat@example.net about parking."
+func replyTarget(_ messages: [[String]], window: String = mailHeader) -> MailReplyTarget? {
+    MailReplyTarget.pick(fromScriptOutput: mailOutput(messages), windowText: window, ownAddresses: ["Me@Work.com"])
+}
+let robin = "Robin Vale <robin@example.com>"
+let picnic = "Garden club picnic"
+
+check(replyTarget([["Re: \(picnic)", robin, robin, "60"]]) == MailReplyTarget(senderName: "Robin Vale", toField: robin), "the sender of the open message")
+check(replyTarget([[picnic, "robin@example.com", "robin@example.com", ""]]) == MailReplyTarget(senderName: nil, toField: "robin@example.com"), "a sender with no name")
+check(replyTarget([[picnic, "\"Vale, Robin\" <robin@example.com>", "", "60"]]) == MailReplyTarget(senderName: "Vale, Robin", toField: "Vale Robin <robin@example.com>"), "a comma in the name")
+check(replyTarget([[picnic, robin, "missing value", "60"]])?.toField == robin, "no reply-to → the sender")
+check(replyTarget([[picnic, robin, "Club <club@example.org>", "60"]]) == MailReplyTarget(senderName: "Robin Vale", toField: "club@example.org"), "answers go where the sender asked, without the sender's name on it")
+check(replyTarget([[picnic, robin, "me@work.com", "60"]])?.toField == robin, "a reply-to that is the user's own is ignored")
+check(replyTarget([["Other plans", robin, robin, "60"]]) == nil, "a message that isn't showing is refused")
+check(replyTarget([["", robin, robin, "60"]]) == nil, "no subject to check → refused")
+check(replyTarget([[picnic, robin, robin, "60"], ["Budget", "lee@example.org", "", "5"]], window: mailHeader + "\nBudget") == nil, "two different emails selected → refused")
+check(replyTarget([[picnic, robin, robin, "900"], ["RE: Fwd: \(picnic)", "Lee <lee@example.org>", "", "300"], ["Re: \(picnic)", "Me <ME@home.org>", "", "5"]])?.toField == "Lee <lee@example.org>", "a conversation → its newest message from someone else")
+check(replyTarget([[picnic, "Me <me@work.com>", "me@work.com", "60"]]) == nil, "never the user's own address")
+check(replyTarget([]) == nil && MailReplyTarget.pick(fromScriptOutput: "", windowText: mailHeader, ownAddresses: []) == nil, "nothing open → nobody")
+
 // MARK: - Prompt and links
 
 let systemPrompt = EmailDraftPrompt.systemPrompt(senderFirstName: "Anay", isReply: true, offersReplyAddresses: true)

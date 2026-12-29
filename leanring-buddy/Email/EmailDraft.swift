@@ -563,6 +563,61 @@ nonisolated enum EmailAddressList {
     }
 }
 
+// MARK: - Replying in Mail
+
+/// Who a reply to the message open in Mail goes to. Mail's window shows only the sender's name, so the
+/// address comes from Mail itself (`MailInboxReader.openMessages`).
+nonisolated struct MailReplyTarget: Equatable {
+    /// The sender's name, for the greeting; nil when the message has only an address.
+    let senderName: String?
+    let toField: String
+
+    /// `scriptOutput`: the user's own addresses, then one record per open message (subject, sender,
+    /// reply-to, age in seconds). Nil unless it is clear who to answer: the messages must be one
+    /// conversation, and its subject must be showing in the front window, because Mail can still name the
+    /// message from before. The newest message that isn't the user's own is the one answered.
+    static func pick(fromScriptOutput scriptOutput: String, windowText: String, ownAddresses: [String]) -> MailReplyTarget? {
+        let records = scriptOutput.trimmingCharacters(in: .newlines).components(separatedBy: "\u{1E}")
+        let ownAddresses = Set((ownAddresses + EmailAddressList.parse(records[0]).addresses).map { $0.lowercased() })
+        let messages = records.dropFirst().map { $0.components(separatedBy: "\u{1F}") }.filter { $0.count == 4 }
+
+        let subjects = Set(messages.map { comparable($0[0]) })
+        guard let subject = subjects.first, subjects.count == 1, !subject.isEmpty,
+              comparable(windowText).contains(subject) else { return nil }
+
+        func othersAddresses(_ field: String) -> [String] {
+            EmailAddressList.parse(field).addresses.filter { !ownAddresses.contains($0.lowercased()) }
+        }
+        let received = messages.filter { !othersAddresses($0[1]).isEmpty }
+        guard let newest = received.min(by: { (Double($0[3]) ?? .infinity) < (Double($1[3]) ?? .infinity) }) else { return nil }
+
+        // Reply-To is where the sender asked for answers; it can be a list or a second address.
+        let replyTo = othersAddresses(newest[2])
+        let addresses = replyTo.isEmpty ? othersAddresses(newest[1]) : replyTo
+        let senderName = displayName(in: newest[1])
+        let isSendersOwnAddress = addresses.count == 1 && EmailAddressList.parse(newest[1]).addresses.contains {
+            $0.caseInsensitiveCompare(addresses[0]) == .orderedSame
+        }
+        let toField = isSendersOwnAddress
+            ? EmailAddressList.fieldEntry(displayName: senderName ?? "", address: addresses[0])
+            : addresses.joined(separator: ", ")
+        return MailReplyTarget(senderName: senderName, toField: toField)
+    }
+
+    /// Without "Re:" and the like, and with any run of spaces or line breaks as one space.
+    private static func comparable(_ text: String) -> String {
+        text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ").lowercased()
+            .replacingOccurrences(of: #"^(?:(?:re|fwd?)\s*:\s*)+"#, with: "", options: .regularExpression)
+    }
+
+    /// `"Vale, Robin" <robin@example.com>` → `Vale, Robin`.
+    private static func displayName(in sender: String) -> String? {
+        guard let openingBracket = sender.lastIndex(of: "<") else { return nil }
+        let name = sender[..<openingBracket].trimmingCharacters(in: CharacterSet(charactersIn: "\"").union(.whitespaces))
+        return name.isEmpty || name.contains("@") ? nil : name
+    }
+}
+
 // MARK: - Gmail
 
 nonisolated enum EmailComposeLinks {

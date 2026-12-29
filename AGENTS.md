@@ -1052,7 +1052,10 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   handle; no card → no name). Screen-referring requests read the screen's OCR text (capped, fenced as data); **a reply's
   `To:` never comes from a picture** (OCR reads "gmail" as "qmail"; about 1 in 10 tricky addresses came back wrong but valid): the model picks
   from lines holding addresses that the front window itself reports (`AccessibilityElementSnapshotter.exactVisibleText`, plus the page's text in
-  Chrome/Safari; that text also goes to the model whole, since the picture's can be too garbled to reply to), `EmailAddressList.address(_:writtenIn:)` checks it, and otherwise To stays empty with a notice. "draft an email to sam" alone opens a blank draft with no
+  Chrome/Safari; that text also goes to the model whole, since the picture's can be too garbled to reply to), `EmailAddressList.address(_:writtenIn:)` checks it, and otherwise To stays empty with a notice.
+  **In Mail** the header shows only the sender's name, so Mail is asked who sent the open message (`MailInboxReader.openMessages`, its `selection`,
+  5s limit) and `MailReplyTarget.pick` (pure) fills To: reply-to before sender, a conversation's newest message that isn't the user's own. It
+  is used only if the message's subject is in the front window's text, because `selection` names the previous message while Mail isn't the active app. "draft an email to sam" alone opens a blank draft with no
   model call. The turn ends once the composer is up (the composer shows "Writing…", with Try again on failure), so talking again
   doesn't kill the draft. **Send (⌘↩) is the only way anything leaves the Mac** — the user's click on a draft they can edit is the
   consent, so there is no confirmation card: `MailAppSender` (AppleScript handler with Apple Event parameters, like

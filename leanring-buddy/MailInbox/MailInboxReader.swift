@@ -429,6 +429,43 @@ nonisolated enum MailInboxReader {
         return (addresses(parts.first), addresses(parts.count > 1 ? parts[1] : nil))
     }
 
+    /// The message open in Mail's front window, or the conversation: the user's own addresses, then for each
+    /// message its subject, sender, reply-to and age. Read by `MailReplyTarget`. Mail follows its front window
+    /// only while it is the active app, so the caller checks the answer against what is showing.
+    private static let openMessagesScriptSource = """
+    set recordMark to character id 30
+    set fieldMark to character id 31
+    set collected to ""
+    tell application "Mail"
+        repeat with mailAccount in accounts
+            -- Often the only address Mail gives: a Google account's own list comes back empty.
+            try
+                set collected to collected & (user name of mailAccount) & ","
+            end try
+            try
+                repeat with ownAddress in (email addresses of mailAccount)
+                    set collected to collected & ownAddress & ","
+                end repeat
+            end try
+        end repeat
+        set openMessages to selection
+        if (count of openMessages) > 50 then return collected
+        repeat with openMessage in openMessages
+            set messageAge to ""
+            try
+                set messageAge to ((current date) - (date received of openMessage)) as integer
+            end try
+            set collected to collected & recordMark & (subject of openMessage) & fieldMark & (sender of openMessage) & fieldMark & (reply to of openMessage) & fieldMark & messageAge
+        end repeat
+    end tell
+    return collected
+    """
+
+    static func openMessages() async throws -> String {
+        guard isMailRunning else { throw MailInboxReaderError.mailNotRunning }
+        return try await runScript(openMessagesScriptSource, arguments: [], timeoutSeconds: 5)
+    }
+
     /// Shows the message in Mail (`message:` links are Mail's own).
     @MainActor
     static func openInMail(messageID: String) {

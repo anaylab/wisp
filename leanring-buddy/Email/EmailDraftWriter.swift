@@ -50,10 +50,19 @@ enum EmailDraftWriter {
 
         // Read before the composer opens, so the read is of the user's work
         // (Wisp's own windows are excluded from capture anyway).
-        let needsReplyAddress = emailDraftRequest.isReply && emailDraftRequest.recipientPhrase == nil
+        let isReplyToSender = emailDraftRequest.isReply && emailDraftRequest.recipientPhrase == nil
+        async let openMailMessages = isReplyToSender ? readOpenMailMessages() : nil
         async let windowBeingRead = emailDraftRequest.isReply ? readExactWindowText() : (text: "", addressLines: [])
         let screenText = emailDraftRequest.refersToScreen ? await readScreenText(request: transcript) : nil
         let exactWindow = await windowBeingRead
+        if let openMailMessages = await openMailMessages,
+           let replyTarget = MailReplyTarget.pick(
+               fromScriptOutput: openMailMessages, windowText: exactWindow.text, ownAddresses: await ownEmailAddresses()
+           ) {
+            initialDraftFields.toField = replyTarget.toField
+            recipientDisplayName = replyTarget.senderName
+        }
+        let needsReplyAddress = isReplyToSender && initialDraftFields.toField.isEmpty
         let exactAddressLines = needsReplyAddress ? exactWindow.addressLines : []
 
         let composerController = EmailComposerWindowController.shared
@@ -192,8 +201,21 @@ enum EmailDraftWriter {
            let page = try? AppleScriptBrowserController().snapshot(maximumTextCharacters: pageTextLimit, elementLimit: 1) {
             texts.append(page.text.count < pageTextLimit ? page.text : page.text + "…")
         }
-        let ownAddresses = (await ContactsDirectory.shared.meCard(asksForAccess: false))?.emailHandles.map(\.value) ?? []
-        return (texts.joined(separator: "\n"), EmailAddressList.lines(holdingAddressesIn: texts, ownAddresses: ownAddresses))
+        return (
+            texts.joined(separator: "\n"),
+            EmailAddressList.lines(holdingAddressesIn: texts, ownAddresses: await ownEmailAddresses())
+        )
+    }
+
+    private static func ownEmailAddresses() async -> [String] {
+        (await ContactsDirectory.shared.meCard(asksForAccess: false))?.emailHandles.map(\.value) ?? []
+    }
+
+    /// What Mail says is open, when Mail is the app in use. Nil when it isn't, or when Mail doesn't answer
+    /// or isn't allowed to: the addresses in the window are used then.
+    private static func readOpenMailMessages() async -> String? {
+        guard AccessibilityElementSnapshotter.applicationInUse()?.bundleIdentifier == MailInboxReader.mailBundleIdentifier else { return nil }
+        return try? await MailInboxReader.openMessages()
     }
 
     private static let pageTextLimit = 20_000
