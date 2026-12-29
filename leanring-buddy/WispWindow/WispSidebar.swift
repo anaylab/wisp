@@ -2,19 +2,15 @@
 //  WispSidebar.swift
 //  leanring-buddy
 //
-//  The Wisp window's navigation, laid out as a narrow rail of
-//  living buddy characters down the left that opens into a wider list (name and
-//  what each is doing) with one tap, Wisp's mark at the top to go home, search and
-//  "+" beneath it, a few quiet destinations at the bottom, and Settings last.
-//  Settings, and the Brain and Connections pages when Advanced is on, swap the
-//  list for a Back button and their own pages, so there is never a second strip
-//  of tabs competing with the sidebar.
+//  The Wisp window's sidebar: New chat, Search (⌘K), Jobs and Library, then past chats by day, and
+//  Settings at the bottom. Buddies has a row only while they are shown.
 //
-//  The rail is the only place buddies are listed: the Buddies page shows just the
-//  selected buddy's chat and inspector, and the context-menu confirmations
-//  (clear conversation, delete) live here so they work from any page. While Buddies are hidden
-//  only the rail of destinations is left, plus the page lists of Settings, Brain, History and
-//  Connections.
+//  Buddies, Settings and Brain swap their own list in, with a Back button, so there is never a
+//  second column of navigation. The buddy list is the only place buddies are listed: the Buddies
+//  page shows just the selected buddy's chat and inspector, and the context-menu confirmations
+//  (clear conversation, delete) live here so they work from any page.
+//
+//  It folds to a strip of icons; past chats then wait behind ⌘K.
 //
 
 import SwiftUI
@@ -32,9 +28,9 @@ struct WispSidebar: View {
     @ObservedObject private var jobsEngine = JobsEngine.shared
     @ObservedObject private var automationEngine = AutomationEngine.shared
     @ObservedObject private var heldActionStore = HeldActionStore.shared
-    @ObservedObject private var brainIngestQueue = BrainIngestQueue.shared
+    @ObservedObject private var boundaryStore = ConversationBoundaryStore.shared
 
-    @AppStorage("WispWindowSidebarExpanded") private var isExpanded = true
+    @AppStorage("WispSidebarIsOpen") private var isExpanded = true
     /// Comma-separated ids of the groups the user folded away. Hidden starts folded,
     /// so its id records that the user opened it (see `hiddenGroupOpenID`).
     @AppStorage("WispSidebarCollapsedGroups") private var collapsedGroupIDsRaw = ""
@@ -46,34 +42,40 @@ struct WispSidebar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let railWidth: CGFloat = 84
-    static let expandedWidth: CGFloat = 264
+    static let expandedWidth: CGFloat = 244
 
     private var width: CGFloat { isExpanded ? Self.expandedWidth : Self.railWidth }
 
-    /// Sections that replace the buddy list with their own pages and a Back button.
-    private var pageListSection: WispSection? {
-        let section = router.selectedSection
-        if section == .history, buddiesPreference.isHidden { return section }
-        return [.settings, .brain, .connections].contains(section) ? section : nil
-    }
-
-    /// The canvas wants the whole width, as in OpenBot's Workflows tab, and with Buddies hidden
-    /// there is nothing to list beside an ordinary page.
-    private var showsListColumn: Bool {
-        router.selectedPage != .workflows && (!buddiesPreference.isHidden || pageListSection != nil)
-    }
-
     var body: some View {
-        // A permanent icon rail of destinations, then the list column, as in OpenBot:
-        // the rail answers "where am I", the list answers "who am I talking to".
-        HStack(spacing: 0) {
-            navigationRail
-            if showsListColumn { listColumn }
+        VStack(spacing: 0) {
+            // The traffic lights sit over this row, which also drags the window.
+            Color.clear
+                .frame(height: WispWindowView.topBarHeight)
+                .background(WindowDragArea())
+                .overlay(alignment: .trailing) {
+                    if isExpanded { foldButton.padding(.trailing, 10) }
+                }
+            if !isExpanded { foldButton.padding(.bottom, 6) }
+
+            Group {
+                switch router.selectedSection {
+                case .buddies:
+                    VStack(alignment: .leading, spacing: 8) {
+                        backButton
+                        mainList
+                    }
+                case .settings, .brain:
+                    pageList(for: router.selectedSection)
+                case .chat, .jobs, .library:
+                    placesAndChats
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
+        .frame(width: width)
         .frame(maxHeight: .infinity)
         .background(shortcutButtons)
         .animation(reduceMotion ? nil : WispMotion.island, value: isExpanded)
-        .animation(reduceMotion ? nil : WispMotion.smooth, value: pageListSection)
         .confirmationDialog(
             "Clear \(buddyName(router.buddyIDPendingClear))'s conversation?",
             isPresented: isPresentedBinding($router.buddyIDPendingClear)
@@ -109,158 +111,103 @@ struct WispSidebar: View {
         }
     }
 
-    // MARK: - List column
+    private var foldButton: some View {
+        iconButton("sidebar.left", label: isExpanded ? "Fold sidebar" : "Open sidebar") { isExpanded.toggle() }
+    }
 
-    static let navigationRailWidth: CGFloat = 54
+    // MARK: - Places and past chats
 
-    /// The traffic-light row (also the window's drag handle, with "+" on its
-    /// right), then the list in an inset rounded panel.
-    private var listColumn: some View {
-        VStack(spacing: 0) {
-            Color.clear
-                .frame(height: WispWindowView.topBarHeight)
-                .background(WindowDragArea())
-                .overlay(alignment: .trailing) {
-                    if isExpanded && pageListSection == nil {
-                        newMenu.padding(.trailing, 10)
+    private var placesAndChats: some View {
+        let display = router.chatDisplay(records: taskRegistry.records, boundaries: boundaryStore.boundaries)
+        let isOnChat = router.selectedSection == .chat
+        return VStack(spacing: 2) {
+            placeRow("New chat", symbolName: "square.and.pencil", hint: "⌘N", isSelected: isOnChat && display == .start) { router.select(.home) }
+            placeRow("Search", symbolName: "magnifyingglass", hint: "⌘K", isSelected: false) { router.isCommandBarPresented = true }
+            if !buddiesPreference.isHidden {
+                placeRow("Buddies", symbolName: WispSection.buddies.symbolName, isSelected: false) { router.select(WispPage.buddies) }
+            }
+            placeRow(
+                "Jobs", symbolName: WispSection.jobs.symbolName, isSelected: router.selectedSection == .jobs, needsAttention: jobsNeedAttention
+            ) { router.select(.jobs) }
+            placeRow("Library", symbolName: WispSection.library.symbolName, isSelected: router.selectedSection == .library) { router.select(.library) }
+
+            if isExpanded { pastChats(shown: isOnChat ? display.session?.id : nil) } else { Spacer(minLength: 0) }
+
+            placeRow(
+                "Settings", symbolName: WispSection.settings.symbolName, isSelected: false,
+                needsAttention: !companionManager.allPermissionsGranted, attentionColor: WispColor.warning
+            ) { router.select(.settings) }
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 12)
+    }
+
+    private func placeRow(
+        _ title: String, symbolName: String, hint: String? = nil, isSelected: Bool,
+        needsAttention: Bool = false, attentionColor: Color = WispColor.accentText, action: @escaping () -> Void
+    ) -> some View {
+        SidebarRowButton(isSelected: isSelected, action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbolName)
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 20)
+                    .overlay(alignment: .topTrailing) {
+                        if needsAttention && !isExpanded { Circle().fill(attentionColor).frame(width: 7, height: 7).offset(x: 4, y: -3) }
                     }
-                }
-
-            Group {
-                if let pageListSection {
-                    pageList(for: pageListSection).transition(.opacity)
-                } else {
-                    mainList.transition(.opacity)
+                if isExpanded {
+                    Text(title).font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                    Spacer(minLength: 0)
+                    if needsAttention { Circle().fill(attentionColor).frame(width: 7, height: 7) }
+                    if let hint {
+                        Text(hint).font(.system(size: 11)).foregroundStyle(WispColor.textTertiary)
+                    }
                 }
             }
-            .frame(maxHeight: .infinity)
-            .background(WispColor.groupedCardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(WispColor.cardSeparator.opacity(0.5), lineWidth: 0.5))
-            .padding(.trailing, 6)
+            .foregroundStyle(isSelected ? WispColor.textPrimary : WispColor.textSecondary)
+            .frame(maxWidth: .infinity, alignment: isExpanded ? .leading : .center)
+            .frame(height: 34)
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue(needsAttention ? "Needs you" : "")
+        .nativeTooltip(isExpanded ? nil : title)
+    }
+
+    private func pastChats(shown shownChatID: UUID?) -> some View {
+        let sessions = NotchConversationSessionGrouper.sessions(from: taskRegistry.records, boundaries: boundaryStore.boundaries)
+        return ScrollView(showsIndicators: false) {
+            LazyVStack(alignment: .leading, spacing: 1) {
+                ForEach(ChatListPeriod.grouped(sessions, now: Date()), id: \.period) { group in
+                    Text(group.period.rawValue)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(WispColor.textTertiary)
+                        .padding(.horizontal, 10)
+                        .padding(.top, 14)
+                        .padding(.bottom, 4)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(group.sessions) { session in
+                        SidebarRowButton(isSelected: session.id == shownChatID, action: { router.openChat(session.id) }) {
+                            Text(session.listTitle)
+                                .font(.system(size: 13))
+                                .foregroundStyle(session.id == shownChatID ? WispColor.textPrimary : WispColor.textSecondary)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(height: 30)
+                        }
+                        .nativeTooltip(session.listTitle)
+                    }
+                }
+            }
             .padding(.bottom, 8)
         }
-        .frame(width: width)
         .frame(maxHeight: .infinity)
-    }
-
-    // MARK: - Navigation rail
-
-    private struct Destination: Identifiable {
-        let page: WispPage
-        let symbolName: String
-        let title: String
-        var id: WispPage { page }
-    }
-
-    /// Buddies first, then the few other places; Advanced adds the rest of the
-    /// old sections (with it off they are Settings pages).
-    private var navigationItems: [Destination] {
-        var items = [
-            Destination(page: .buddies, symbolName: "person.2", title: "Buddies"),
-            Destination(page: .home, symbolName: "sun.max", title: "Today"),
-            Destination(page: .chat, symbolName: "bubble.left.and.bubble.right", title: "Chat"),
-            Destination(page: .mail, symbolName: "envelope", title: "Inbox"),
-            Destination(page: .meetings, symbolName: "waveform", title: "Meetings"),
-            Destination(page: .automations, symbolName: "bolt", title: "Jobs"),
-            Destination(page: .workflows, symbolName: "point.3.connected.trianglepath.dotted", title: "Workflows"),
-            Destination(page: .canvas, symbolName: "graduationcap", title: "Canvas"),
-            Destination(page: .study, symbolName: "hourglass", title: "Study"),
-        ]
-        if buddiesPreference.isHidden { items.removeAll { $0.page == .buddies || $0.page == .canvas } }
-        if advancedFeatures.isEnabled {
-            items += [
-                Destination(page: .brainPages, symbolName: "brain", title: "Brain"),
-                Destination(page: .routines, symbolName: "bolt.circle", title: "Routines"),
-                Destination(page: .timeline, symbolName: "clock.arrow.circlepath", title: "History"),
-                Destination(page: .marketplace, symbolName: "powerplug", title: "Connections"),
-            ]
-        }
-        return items
-    }
-
-    private var navigationRail: some View {
-        VStack(spacing: 6) {
-            // Room for the traffic lights, which sit over the rail's top.
-            Color.clear.frame(height: WispWindowView.topBarHeight).background(WindowDragArea())
-            ForEach(navigationItems) { item in railButton(item) }
-            Spacer(minLength: 0)
-            settingsRailButton
-        }
-        .padding(.bottom, 10)
-        .frame(width: Self.navigationRailWidth)
-        .frame(maxHeight: .infinity)
-    }
-
-    private func railButton(_ item: Destination) -> some View {
-        let isSelected = router.selectedPage == item.page
-            || (item.page == .brainPages && router.selectedSection == .brain)
-            || (item.page == .marketplace && router.selectedSection == .connections)
-            || (item.page == .timeline && router.selectedSection == .history)
-        return railIcon(
-            symbolName: item.symbolName,
-            title: item.title,
-            isSelected: isSelected,
-            needsAttention: needsAttention(for: item.page) && !isSelected,
-            action: { router.select(item.page) }
-        )
-    }
-
-    private var settingsRailButton: some View {
-        railIcon(
-            symbolName: "gearshape",
-            title: "Settings",
-            isSelected: router.selectedSection == .settings,
-            needsAttention: !companionManager.allPermissionsGranted,
-            attentionColor: WispColor.warning,
-            action: { router.select(.settings) }
-        )
-        .nativeTooltip(settingsTooltip)
-    }
-
-    private var settingsTooltip: String {
-        let sections = WispSection.visibleSections(advancedEnabled: advancedFeatures.isEnabled)
-        // The shortcuts stop at 9.
-        guard let index = sections.firstIndex(of: .settings), index < 9 else { return "Settings" }
-        return "Settings  ⌥⌘\(index + 1)"
-    }
-
-    private func railIcon(
-        symbolName: String, title: String, isSelected: Bool, needsAttention: Bool,
-        attentionColor: Color = WispColor.accentText, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: symbolName)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(isSelected ? WispColor.textPrimary : WispColor.textSecondary)
-                .frame(width: 38, height: 36)
-                .background {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 11, style: .continuous).fill(WispColor.surface3)
-                    }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if needsAttention {
-                        Circle().fill(attentionColor).frame(width: 7, height: 7).offset(x: -3, y: 4)
-                    }
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .pointerCursor()
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .nativeTooltip(title)
-        .animation(WispMotion.quick, value: isSelected)
     }
 
     // MARK: - Main list
 
     private var mainList: some View {
         VStack(spacing: 0) {
-            if !isExpanded { header }
             controls
             buddyList
-            footer
         }
         // One value for "what is selected", so the highlight glides to the new row.
         .animation(reduceMotion ? nil : WispMotion.morph, value: selectionKey)
@@ -270,39 +217,8 @@ struct WispSidebar: View {
         "\(router.selectedPage.rawValue)-\(router.activeBuddyID?.uuidString ?? "none")-\(router.activeGroupID?.uuidString ?? "none")"
     }
 
-    /// Wisp's mark goes home. Expanded, it names itself beside the mark.
-    private var header: some View {
-        HStack(spacing: 10) {
-            Button {
-                router.select(WispPage.home)
-            } label: {
-                WispMark(state: companionManager.islandState.markState, size: 22)
-                    .frame(width: 44, height: 34)
-                    .background { selectionBackground(isSelected: router.selectedPage == .home, cornerRadius: 10, horizontalInset: 0) }
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .pointerCursor()
-            .accessibilityLabel("Today")
-            .nativeTooltip("Today")
-
-            if isExpanded {
-                Text("Wisp")
-                    .font(WispFont.headline)
-                    .foregroundStyle(WispColor.textPrimary)
-                Spacer(minLength: 0)
-            }
-        }
-        .padding(.horizontal, isExpanded ? 16 : 0)
-        .frame(maxWidth: .infinity, alignment: isExpanded ? .leading : .center)
-        .padding(.bottom, 8)
-    }
-
-    /// Collapse toggle, search (expanded) and the new-buddy / new-automation menu.
+    /// Search (expanded) and the new-buddy / new-job menu.
     private var controls: some View {
-        let toggle = iconButton("sidebar.left", label: isExpanded ? "Collapse sidebar" : "Expand sidebar") {
-            isExpanded.toggle()
-        }
         let searchIcon = iconButton("magnifyingglass", label: "Search buddies") {
             isExpanded = true
             isSearchFocused = true
@@ -310,7 +226,6 @@ struct WispSidebar: View {
         return Group {
             if isExpanded {
                 HStack(spacing: 8) {
-                    toggle
                     HStack(spacing: 6) {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 11, weight: .medium))
@@ -323,11 +238,11 @@ struct WispSidebar: View {
                     .padding(.horizontal, 10)
                     .frame(height: 30)
                     .background(Capsule(style: .continuous).fill(WispColor.surface3.opacity(0.7)))
+                    newMenu
                 }
                 .padding(.horizontal, 12)
             } else {
                 VStack(spacing: 6) {
-                    toggle
                     searchIcon
                     newMenu
                 }
@@ -356,7 +271,7 @@ struct WispSidebar: View {
         .fixedSize()
         .pointerCursor()
         .accessibilityLabel("New")
-        .nativeTooltip("New buddy or job (⌘N)")
+        .nativeTooltip("New buddy (⌘N), group or job")
     }
 
     // MARK: - Buddy groups
@@ -582,62 +497,12 @@ struct WispSidebar: View {
         }
     }
 
-    // MARK: - Footer
-
-    /// Wisp's own state and model, last (Settings is on the rail).
-    @ViewBuilder
-    private var footer: some View {
-        if isExpanded {
-            VStack(spacing: 0) {
-                Rectangle().fill(WispColor.cardSeparator.opacity(0.5)).frame(height: 0.5)
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(companionManager.isListeningPaused ? "Listening paused" : companionManager.islandState.label)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(WispColor.textPrimary)
-                            .lineLimit(1)
-                        Text(ActiveStackReadout.shared.chatModelName)
-                            .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(WispColor.textSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity)
-                .frame(height: 48)
-            }
-        }
-    }
-
-    // MARK: - Pages (Settings, Brain, Connections)
+    // MARK: - Pages (Settings, Brain)
 
     private func pageList(for section: WispSection) -> some View {
-        let pages = section.pages(advancedEnabled: advancedFeatures.isEnabled)
+        let pages = section.pages()
         return VStack(alignment: .leading, spacing: 0) {
-            Button {
-                router.select(WispPage.home)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 11, weight: .semibold))
-                    if isExpanded {
-                        Text("Back")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                }
-                .foregroundStyle(WispColor.textPrimary)
-                .padding(.horizontal, isExpanded ? 12 : 0)
-                .frame(width: isExpanded ? nil : 44, height: 30)
-                .background(Capsule(style: .continuous).fill(WispColor.surface3.opacity(0.8)))
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .pointerCursor()
-            .accessibilityLabel("Back to Today")
-            .padding(.horizontal, isExpanded ? 16 : 0)
-            .frame(maxWidth: .infinity, alignment: isExpanded ? .leading : .center)
+            backButton
 
             if isExpanded {
                 Text(section.title)
@@ -660,9 +525,23 @@ struct WispSidebar: View {
             }
 
             Spacer(minLength: 0)
-            footerToggle
         }
-        .padding(.top, 4)
+    }
+
+    /// Out of Buddies, Settings or Brain, to wherever the user was before.
+    private var backButton: some View {
+        SidebarRowButton(isSelected: false, action: { router.leaveSidebarList() }) {
+            HStack(spacing: 10) {
+                Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold)).frame(width: 20)
+                if isExpanded { Text("Back").font(.system(size: 13, weight: .medium)) }
+            }
+            .foregroundStyle(WispColor.textSecondary)
+            .frame(maxWidth: .infinity, alignment: isExpanded ? .leading : .center)
+            .frame(height: 34)
+        }
+        .padding(.horizontal, 10)
+        .accessibilityLabel("Back")
+        .nativeTooltip(isExpanded ? nil : "Back")
     }
 
     private func pageRow(_ page: WispPage) -> some View {
@@ -671,7 +550,7 @@ struct WispSidebar: View {
             router.select(page)
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: Self.symbolName(for: page))
+                Image(systemName: page.symbolName)
                     .font(.system(size: 14, weight: .medium))
                     .frame(width: 22)
                 if isExpanded {
@@ -691,49 +570,6 @@ struct WispSidebar: View {
         .pointerCursor()
         .accessibilityLabel(page.title)
         .nativeTooltip(isExpanded ? nil : page.title)
-    }
-
-    private var footerToggle: some View {
-        HStack {
-            iconButton("sidebar.left", label: isExpanded ? "Collapse sidebar" : "Expand sidebar") {
-                isExpanded.toggle()
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: isExpanded ? .leading : .center)
-        .padding(.horizontal, isExpanded ? 16 : 0)
-        .padding(.vertical, 12)
-    }
-
-    private static func symbolName(for page: WispPage) -> String {
-        switch page {
-        case .home: return "sun.max"
-        case .chat: return "bubble.left.and.bubble.right"
-        case .mail: return "envelope"
-        case .meetings: return "waveform"
-        case .buddies: return "person.2"
-        case .automations: return "bolt"
-        case .canvas: return "graduationcap"
-        case .workflows: return "point.3.connected.trianglepath.dotted"
-        case .study: return "hourglass"
-        case .pastBuddyChats: return "archivebox"
-        case .routines: return "bolt.circle"
-        case .brainPages: return "doc.text"
-        case .brainGraph: return "point.3.connected.trianglepath.dotted"
-        case .brainReview: return "checkmark.seal"
-        case .brainInbox: return "tray"
-        case .brainHealth: return "stethoscope"
-        case .brainLog: return "list.bullet.rectangle"
-        case .brainSettings: return "slider.horizontal.3"
-        case .timeline: return "clock.arrow.circlepath"
-        case .marketplace: return "square.grid.2x2"
-        case .tools: return "wrench.and.screwdriver"
-        case .sources: return "antenna.radiowaves.left.and.right"
-        case .general: return "gearshape"
-        case .shortcuts: return "command"
-        case .dictation: return "textformat"
-        case .agent: return "sparkles"
-        case .model: return "cpu"
-        }
     }
 
     // MARK: - Actions and helpers
@@ -826,20 +662,9 @@ struct WispSidebar: View {
         return latestStart.map { BuddyFormatting.timeText($0) }
     }
 
-    /// A dot beside a destination that has something waiting.
-    private func needsAttention(for page: WispPage) -> Bool {
-        switch page {
-        case .automations:
-            return automationEngine.needsYou.count > 0 || heldActionStore.needsTheUser
-                // Canvas has no icon of its own then; its job shows the news.
-                || (buddiesPreference.isHidden && canvasHasNews)
-        case .canvas:
-            return canvasHasNews
-        case .brainPages:
-            return brainIngestQueue.pendingJobCount > 0
-        default:
-            return false
-        }
+    /// Something waiting in Jobs; Canvas has no row of its own, so its job shows the news.
+    private var jobsNeedAttention: Bool {
+        automationEngine.needsYou.count > 0 || heldActionStore.needsTheUser || canvasHasNews
     }
 
     private var canvasHasNews: Bool {
@@ -857,14 +682,17 @@ struct WispSidebar: View {
         )
     }
 
-    /// ⌥⌘1–9 open the sections, ⌘1–⌘9 the buddy at that position, ⌘N a new one (a new job while
-    /// Buddies are hidden).
-    /// Invisible buttons, because SwiftUI only registers shortcuts on views.
+    /// ⌘K the bar, ⌘N a new chat (a new buddy on the Buddies page), ⌥⌘1–9 the sections, ⌘1–⌘9 the
+    /// buddy at that position. Invisible buttons, because SwiftUI only registers shortcuts on views.
     private var shortcutButtons: some View {
         let visibleSections = WispSection.visibleSections(advancedEnabled: advancedFeatures.isEnabled)
         let orderedBuddies = buddiesPreference.isHidden ? [] : buddyGroups.visibleInDisplayOrder
         return ZStack {
-            // Digits only go to 9; a tenth section has no shortcut (a "10" key would crash).
+            Button("") { router.isCommandBarPresented.toggle() }
+                .keyboardShortcut("k", modifiers: .command)
+            Button("") { if router.selectedPage == .buddies { requestNewBuddy() } else { router.select(.home) } }
+                .keyboardShortcut("n", modifiers: .command)
+            // Digits only go to 9 (a "10" key would crash).
             ForEach(Array(visibleSections.prefix(9).enumerated()), id: \.element) { index, section in
                 Button("") { router.select(section) }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .option])
@@ -873,12 +701,34 @@ struct WispSidebar: View {
                 Button("") { openBuddy(buddy.id) }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
             }
-            Button("") { if buddiesPreference.isHidden { router.presentNewAutomation() } else { requestNewBuddy() } }
-                .keyboardShortcut("n", modifiers: .command)
         }
         .opacity(0)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// A row's background and hover, shared by places, past chats and Back.
+private struct SidebarRowButton<Label: View>: View {
+    let isSelected: Bool
+    let action: () -> Void
+    @ViewBuilder var label: Label
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            label
+                .padding(.horizontal, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(WispColor.surface3.opacity(isSelected ? 1 : (isHovering ? 0.5 : 0)))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerCursor()
+        .onHover { isHovering = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

@@ -34,6 +34,7 @@ struct NotchWorkspaceView: View {
     @ObservedObject private var bindingStore = ShortcutBindingStore.shared
     @ObservedObject private var buddyStore = BuddyStore.shared
     @ObservedObject private var buddiesPreference = WispBuddiesPreference.shared
+    @ObservedObject private var boundaryStore = ConversationBoundaryStore.shared
 
     let page: NotchWorkspacePage
 
@@ -427,7 +428,7 @@ struct NotchWorkspaceView: View {
     // MARK: Chat
 
     private var allSessions: [NotchConversationSession] {
-        NotchConversationSessionGrouper.sessions(from: taskRegistry.records)
+        NotchConversationSessionGrouper.sessions(from: taskRegistry.records, boundaries: boundaryStore.boundaries)
     }
 
     private var filteredSessions: [NotchConversationSession] {

@@ -75,6 +75,9 @@ struct WispMark: View {
     /// When false, the mark never animates regardless of state (for use as a
     /// static logo in menus, the about box, etc.).
     var animated: Bool = true
+    /// One flat colour in place of the gradient, for a page: a neutral theme's gradient is near
+    /// white and can't be seen on a light one.
+    var ink: Color?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -105,7 +108,7 @@ struct WispMark: View {
 
             // The ribbon itself, carrying the signature gradient along its axis.
             WispRibbonShape()
-                .stroke(gradient(atElapsed: elapsed),
+                .stroke(ink.map(AnyShapeStyle.init) ?? AnyShapeStyle(gradient(atElapsed: elapsed)),
                         style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
         }
         // State-level transforms: breathing while listening, a slight settle on

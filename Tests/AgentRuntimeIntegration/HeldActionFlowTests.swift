@@ -92,8 +92,10 @@ import Foundation
     }
 
     if let editedID = await saveOne("on my way", for: jobID) {
-        async let first = allow(editedID, edits: ["message": "leaving now", "handle": "+15550999", "to": "Boss"])
-        async let second = allow(editedID)
+        // Both carry the edits: which click gets in first isn't fixed.
+        let edits = ["message": "leaving now", "handle": "+15550999", "to": "Boss"]
+        async let first = allow(editedID, edits: edits)
+        async let second = allow(editedID, edits: edits)
         _ = await (first, second)
         check("two clicks at once send one message, with the edit and the same person",
               sent.inputs.count == 2 && sent.inputs.last == .object(["to": .string("Jane Doe"), "handle": .string("+15550100"), "message": .string("leaving now")]))

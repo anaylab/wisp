@@ -10,22 +10,21 @@
 //  the dashboard, the pop-out conversation window and the settings pages inside
 //  the notch — so every setting now has exactly one home.
 //
-//  The window has four sections by default (Today, Chat, Buddies, Settings) and
-//  eight with Advanced features on (`WispSection`). Buddies are first-class:
-//  they never hide, and they host Automations and the Canvas setup (the old
-//  Jobs page) as pages of their own. Nothing is deleted: with Advanced off,
-//  Routines, History and the Connections pages are reached as Settings pages
-//  and only the Brain pages are hidden (Advanced also hides buddy delegation,
-//  per-buddy models and sharing, but that is inside the Buddies views). A section with several pages
-//  (`WispPage`) shows them as a segmented control in the toolbar. Anything that
-//  wants the window open at a particular page — the notch's gear, the menu bar
-//  menu, Today's "Review" button — calls `WispWindowNavigator.open(_:)`.
+//  The window is a chat with past chats beside it. Everything else sits behind three rows of the
+//  sidebar (`WispSection`): Jobs (jobs, routines, workflows), Library (Today, mail, meetings, Study,
+//  History) and Settings, plus Buddies while they are shown and Brain, inside Library, while
+//  Advanced features is on. A section with several pages (`WispPage`) shows them as a segmented
+//  control over the page; Settings, Brain and Buddies swap their own list into the sidebar instead.
+//  ⌘K finds any of it by name (`CommandBarView`). Anything that wants the window open at a page (the
+//  notch's gear, the menu bar menu) calls `WispWindowNavigator.open(_:)`.
 //
-//  With Buddies hidden (`WispBuddiesPreference`) the Buddies section becomes Jobs (Jobs and
-//  Workflows), Study is a section of its own, the Canvas setup moves to Connections and History
-//  gains Past buddy chats. A request for the Buddies page lands on Today.
+//  `.home` is an empty new chat, where Needs you is shown; `.chat` is the chat a follow-up would
+//  continue, or the past one picked in the sidebar (`WispWindowRouter.openChatID`). While Buddies are
+//  hidden (`WispBuddiesPreference`) a request for their page lands on `.home` and Library gains Past
+//  buddy chats.
 //
 
+import AppKit
 import Combine
 import SwiftUI
 
@@ -39,108 +38,82 @@ extension Notification.Name {
 
 /// The Wisp window's sidebar destinations, in sidebar order.
 enum WispSection: String, CaseIterable, Identifiable {
-    case home
     case chat
-    case mail
-    case meetings
     case buddies
-    /// Its own section only while Buddies are hidden; otherwise a page of theirs.
-    case study
+    case jobs
+    case library
+    /// Opened from Library; its own section because its seven pages fill the sidebar.
     case brain
-    case routines
-    case history
-    case connections
     case settings
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .home: return "Today"
         case .chat: return "Chat"
-        case .mail: return "Inbox"
-        case .meetings: return "Meetings"
-        case .buddies: return WispBuddiesPreference.isHiddenNow ? "Jobs" : "Buddies"
-        case .study: return "Study"
+        case .buddies: return "Buddies"
+        case .jobs: return "Jobs"
+        case .library: return "Library"
         case .brain: return "Brain"
-        case .routines: return "Routines"
-        case .history: return "History"
-        case .connections: return "Connections"
         case .settings: return "Settings"
         }
     }
 
     var symbolName: String {
         switch self {
-        case .home: return "sun.max"
-        case .chat: return "bubble.left.and.bubble.right"
-        case .mail: return "envelope"
-        case .meetings: return "waveform"
-        case .buddies: return WispBuddiesPreference.isHiddenNow ? "bolt" : "person.2"
-        case .study: return "hourglass"
+        case .chat: return "bubble.left"
+        case .buddies: return "person.2"
+        case .jobs: return "bolt"
+        case .library: return "books.vertical"
         case .brain: return "brain"
-        case .routines: return "bolt"
-        case .history: return "clock.arrow.circlepath"
-        case .connections: return "powerplug"
         case .settings: return "gearshape"
         }
     }
 
-    /// The section's pages, in toolbar order. The first is the default.
-    var pages: [WispPage] {
+    /// Every page the section can hold, in order. The first is the default.
+    private var allPages: [WispPage] {
         switch self {
-        case .home: return [.home]
-        case .chat: return [.chat]
-        // Mail from the Mail app, sorted, with replies written ahead (from Rowboat's email client).
-        case .mail: return [.mail]
-        // Notes from calls: transcript, your notes, and a summary (from Rowboat's note taker).
-        case .meetings: return [.meetings]
-        // The messenger, the automations buddies own, and the Canvas setup that
-        // used to be the Jobs section (the Planner buddy's feeds).
-        case .buddies: return [.buddies, .automations, .workflows, .canvas, .study]
-        case .study: return [.study]
-        // What Wisp knows, how it got there, and how to steer it. The old
-        // History → Memory page (memory.md facts + conversation history) folded
-        // into Brain: the user's page is Pages → Me, history lives in Settings.
+        case .chat: return [.home, .chat]
+        case .buddies: return [.buddies]
+        case .jobs: return [.automations, .routines, .workflows]
+        case .library: return [.today, .mail, .meetings, .study, .timeline, .pastBuddyChats]
+        // What Wisp knows, how it got there, and how to steer it.
         case .brain: return [.brainPages, .brainGraph, .brainReview, .brainInbox, .brainHealth, .brainLog, .brainSettings]
-        case .routines: return [.routines]
-        case .history: return [.timeline]
-        case .connections: return [.marketplace, .tools, .sources]
-        case .settings: return [.general, .shortcuts, .dictation, .agent, .model]
+        case .settings: return [.general, .shortcuts, .dictation, .agent, .model, .marketplace, .tools, .sources, .canvas]
         }
     }
 
-    /// Pages that are their own sections when Advanced is on, and fold into
-    /// Settings when it is off, so the bar can stay at four sections without
-    /// anything becoming unreachable.
-    static let pagesFoldedIntoSettingsWhenAdvancedIsOff: [WispPage] = [
-        .routines, .timeline, .marketplace, .tools, .sources
-    ]
-
-    /// The bar's contents. Advanced off: Today, Chat, Buddies, Settings.
     static func visibleSections(advancedEnabled: Bool, buddiesHidden: Bool = WispBuddiesPreference.isHiddenNow) -> [WispSection] {
-        let sections: [WispSection] = advancedEnabled ? allCases : [.home, .chat, .mail, .meetings, .buddies, .study, .settings]
-        return buddiesHidden ? sections : sections.filter { $0 != .study }
-    }
-
-    /// The pages shown in the section's strip. Settings gains the folded pages
-    /// (after its own) while Advanced is off.
-    func pages(advancedEnabled: Bool, buddiesHidden: Bool = WispBuddiesPreference.isHiddenNow) -> [WispPage] {
-        switch self {
-        case .buddies where buddiesHidden: return [.automations, .workflows]
-        case .connections where buddiesHidden: return pages + [.canvas]
-        case .history where buddiesHidden: return pages + [.pastBuddyChats]
-        case .settings where !advancedEnabled:
-            return pages + Self.pagesFoldedIntoSettingsWhenAdvancedIsOff + (buddiesHidden ? [.canvas, .pastBuddyChats] : [])
-        default: return pages
+        allCases.filter { section in
+            switch section {
+            case .buddies: return !buddiesHidden
+            case .brain: return advancedEnabled
+            default: return true
+            }
         }
     }
+
+    func pages(buddiesHidden: Bool = WispBuddiesPreference.isHiddenNow) -> [WispPage] {
+        allPages.filter { $0 != .pastBuddyChats || buddiesHidden }
+    }
+
+    /// The section a page belongs to, whether or not it shows right now.
+    static func section(of page: WispPage) -> WispSection {
+        allCases.first { $0.allPages.contains(page) } ?? .chat
+    }
+
+    /// Whether the section lists its own pages in the sidebar, with a Back button.
+    var takesOverSidebar: Bool { [.buddies, .brain, .settings].contains(self) }
 }
 
 /// One page of the Wisp window.
 enum WispPage: String, CaseIterable, Identifiable {
+    /// A new, empty chat.
     case home
+    /// The open chat, or the past one picked in the sidebar.
     case chat
+    /// The day at a glance: checklist, calendar, next runs, recent answers.
+    case today
     /// The email inbox (Mail.app), not the Brain's file inbox.
     case mail
     /// The meeting note taker.
@@ -177,18 +150,7 @@ enum WispPage: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     /// The section this page lives under in the sidebar.
-    var section: WispSection {
-        WispSection.allCases.first { $0.pages.contains(self) } ?? .home
-    }
-
-    /// The section the bar highlights for this page: the one that lists it now. Differs from
-    /// `section` while Advanced is off (Routines, History and Connections pages live under
-    /// Settings) and while Buddies are hidden.
-    func visibleSection(advancedEnabled: Bool, buddiesHidden: Bool = WispBuddiesPreference.isHiddenNow) -> WispSection {
-        WispSection.visibleSections(advancedEnabled: advancedEnabled, buddiesHidden: buddiesHidden).first {
-            $0.pages(advancedEnabled: advancedEnabled, buddiesHidden: buddiesHidden).contains(self)
-        } ?? section
-    }
+    var section: WispSection { WispSection.section(of: self) }
 
     /// Only the Brain pages have no home while Advanced is off; buddies are
     /// first-class.
@@ -201,11 +163,45 @@ enum WispPage: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The page's name in the toolbar's segmented control.
+    var symbolName: String {
+        switch self {
+        case .home: return "square.and.pencil"
+        case .chat: return "bubble.left"
+        case .today: return "sun.max"
+        case .mail: return "envelope"
+        case .meetings: return "waveform"
+        case .buddies: return "person.2"
+        case .automations: return "bolt"
+        case .canvas: return "graduationcap"
+        case .workflows: return "point.3.connected.trianglepath.dotted"
+        case .study: return "hourglass"
+        case .pastBuddyChats: return "archivebox"
+        case .routines: return "bolt.circle"
+        case .brainPages: return "doc.text"
+        case .brainGraph: return "point.3.connected.trianglepath.dotted"
+        case .brainReview: return "checkmark.seal"
+        case .brainInbox: return "tray"
+        case .brainHealth: return "stethoscope"
+        case .brainLog: return "list.bullet.rectangle"
+        case .brainSettings: return "slider.horizontal.3"
+        case .timeline: return "clock.arrow.circlepath"
+        case .marketplace: return "square.grid.2x2"
+        case .tools: return "wrench.and.screwdriver"
+        case .sources: return "antenna.radiowaves.left.and.right"
+        case .general: return "gearshape"
+        case .shortcuts: return "command"
+        case .dictation: return "textformat"
+        case .agent: return "sparkles"
+        case .model: return "cpu"
+        }
+    }
+
+    /// The page's name in the segmented control and the sidebar.
     var title: String {
         switch self {
-        case .home: return "Today"
+        case .home: return "New chat"
         case .chat: return "Chat"
+        case .today: return "Today"
         case .mail: return "Inbox"
         case .meetings: return "Meetings"
         case .buddies: return "Buddies"
@@ -242,6 +238,11 @@ final class WispWindowRouter: ObservableObject {
 
     @Published private(set) var selectedPage: WispPage = WispBuddiesPreference.isHiddenNow ? .home : .buddies
 
+    /// The past chat the Chat page shows, or nil for the open one.
+    @Published private(set) var openChatID: UUID?
+    /// Whether the ⌘K bar is up.
+    @Published var isCommandBarPresented = false
+
     /// A buddy another page asked the Buddies page to show (Today's Buddies
     /// tile). The Buddies page takes it and clears it.
     @Published var buddyIDToOpen: UUID?
@@ -263,7 +264,7 @@ final class WispWindowRouter: ObservableObject {
     /// A group the sidebar's context menu asked to delete, awaiting its confirmation.
     @Published var groupIDPendingDeletion: UUID?
 
-    /// An automation the Today tile, the notch or a buddy's page asked the
+    /// An automation the Today page, the notch or a buddy's page asked the
     /// Automations page to open. The page takes it and clears it.
     @Published var automationIDToOpen: UUID?
     /// "New automation" was chosen (menu bar, Buddies "+"). The page takes it
@@ -272,7 +273,7 @@ final class WispWindowRouter: ObservableObject {
     /// A parsed draft (quick add, "save as automation") for the page to show
     /// pre-filled. The page takes it and clears it.
     @Published var pendingAutomationDraft: AutomationDraft?
-    /// Asks the window to show the first-run setup over Today.
+    /// Asks the window to show the first-run setup over a new chat.
     @Published var isFirstRunSetupRequested = false
     /// Asks the window to show the review that comes before hiding Buddies.
     @Published var isBuddyReviewPresented = false
@@ -295,18 +296,10 @@ final class WispWindowRouter: ObservableObject {
     /// moment the switch moves (views also observe the preference itself).
     private var advancedEnabled: Bool { WispAdvancedFeaturesPreference.isEnabledNow }
 
-    var selectedSection: WispSection {
-        selectedPage.visibleSection(advancedEnabled: advancedEnabled)
-    }
-
-    /// The strip under the bar for the open section.
-    var pagesInSelectedSection: [WispPage] {
-        selectedSection.pages(advancedEnabled: advancedEnabled)
-    }
+    var selectedSection: WispSection { selectedPage.section }
 
     /// Where a request for `requested` actually lands: Brain pages
-    /// fall back to Settings while Advanced is off. Everything else, including
-    /// the pages folded into Settings, is reachable and returned as asked.
+    /// fall back to Settings while Advanced is off. Everything else is returned as asked.
     func resolvedPage(
         _ requested: WispPage, advancedEnabled: Bool, buddiesHidden: Bool = WispBuddiesPreference.isHiddenNow
     ) -> WispPage {
@@ -320,17 +313,38 @@ final class WispWindowRouter: ObservableObject {
 
     func select(_ page: WispPage) {
         let landingPage = resolvedPage(page, advancedEnabled: advancedEnabled)
+        let section = landingPage.section
+        if section.takesOverSidebar, !selectedSection.takesOverSidebar {
+            placeBeforeSidebarList = (selectedPage, openChatID)
+        }
+        openChatID = nil
         selectedPage = landingPage
-        lastPageBySection[landingPage.visibleSection(advancedEnabled: advancedEnabled)] = landingPage
+        lastPageBySection[section] = landingPage
     }
 
     func select(_ section: WispSection) {
-        select(lastPageBySection[section] ?? section.pages(advancedEnabled: advancedEnabled)[0])
+        select(lastPageBySection[section] ?? section.pages()[0])
+    }
+
+    /// Shows a past chat from the sidebar or ⌘K.
+    func openChat(_ chatID: UUID) {
+        select(WispPage.chat)
+        openChatID = chatID
+    }
+
+    /// Where the Back button of Settings, Brain and Buddies returns to.
+    private var placeBeforeSidebarList: (page: WispPage, chatID: UUID?) = (.home, nil)
+
+    func leaveSidebarList() {
+        let place = placeBeforeSidebarList
+        select(place.page)
+        openChatID = place.chatID
     }
 
     /// Called when the Advanced or Buddies switch moves, so a page that just became hidden
     /// is not left on screen.
     func reconcileWithVisibleSections() {
+        guard resolvedPage(selectedPage, advancedEnabled: advancedEnabled) != selectedPage else { return }
         select(selectedPage)
     }
 }
@@ -345,5 +359,11 @@ enum WispWindowNavigator {
         NotificationCenter.default.post(name: .wispCloseNotchWorkspace, object: nil)
         WispWindowRouter.shared.select(page)
         WispWindowController.shared?.showWindow()
+    }
+    /// Closes the window, then runs `action` once the user's previous app is back in front, for a
+    /// routine that works on what is on their screen.
+    static func runOnUsersWork(_ action: @escaping @MainActor () -> Void) {
+        WispWindowController.shared?.closeWindow()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { action() }
     }
 }

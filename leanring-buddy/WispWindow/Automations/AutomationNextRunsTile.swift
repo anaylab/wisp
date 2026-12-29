@@ -20,41 +20,7 @@ struct AutomationNextRunsTile: View {
     private let maximumVisibleRuns = 3
     @State private var isShowingAll = false
 
-    private var scheduledItems: [WispScheduledItem] {
-        let now = Date()
-        let automationItems = automationEngine.nextRuns.map { upcomingRun in
-            WispScheduledItem(
-                id: "automation-\(upcomingRun.automationID.uuidString)",
-                source: .automation,
-                title: upcomingRun.automationName,
-                buddyID: upcomingRun.buddyID,
-                nextRun: upcomingRun.date
-            )
-        }
-        let buddyItems: [WispScheduledItem] = buddyStore.shownBuddies.compactMap { buddy in
-            guard buddy.schedule.isRepeating, let nextRun = buddy.nextScheduledRunAt else { return nil }
-            return WispScheduledItem(
-                id: "buddy-\(buddy.id.uuidString)", source: .buddy, title: buddy.name, buddyID: buddy.id, nextRun: nextRun
-            )
-        }
-        let workflowItems: [WispScheduledItem] = workflowStore.workflows.compactMap { workflow in
-            guard workflow.isScheduled == true else { return nil }
-            let nextRun = workflow.graph.nodes
-                .filter { $0.kind == .trigger && $0.text("trigger") == WorkflowTriggerType.schedule.rawValue }
-                .compactMap { WispScheduledPolicy.nextDailyRun(timeText: $0.text("time"), after: now) }
-                .min()
-            guard let nextRun else { return nil }
-            return WispScheduledItem(
-                id: "workflow-\(workflow.id.uuidString)", source: .workflow, title: workflow.title, buddyID: nil, nextRun: nextRun
-            )
-        }
-        return WispScheduledPolicy.merged(
-            automationItems: automationItems,
-            buddyItems: buddyItems,
-            workflowItems: workflowItems,
-            buddyIDsOwnedByAutomations: buddyStore.buddyIDsWhoseSchedulesAreOwnedByAutomations
-        )
-    }
+    private var scheduledItems: [WispScheduledItem] { WispScheduledPolicy.currentItems() }
 
     var body: some View {
         WispBentoTile(
@@ -135,5 +101,44 @@ struct AutomationNextRunsTile: View {
                 .foregroundStyle(WispColor.accentText)
                 .frame(width: 24, height: 24)
         }
+    }
+}
+
+extension WispScheduledPolicy {
+    /// Everything Wisp will do on its own later, soonest first, read from the live stores.
+    static func currentItems(now: Date = Date()) -> [WispScheduledItem] {
+        let automationEngine = AutomationEngine.shared, buddyStore = BuddyStore.shared, workflowStore = WorkflowStore.shared
+        let automationItems = automationEngine.nextRuns.map { upcomingRun in
+            WispScheduledItem(
+                id: "automation-\(upcomingRun.automationID.uuidString)",
+                source: .automation,
+                title: upcomingRun.automationName,
+                buddyID: upcomingRun.buddyID,
+                nextRun: upcomingRun.date
+            )
+        }
+        let buddyItems: [WispScheduledItem] = buddyStore.shownBuddies.compactMap { buddy in
+            guard buddy.schedule.isRepeating, let nextRun = buddy.nextScheduledRunAt else { return nil }
+            return WispScheduledItem(
+                id: "buddy-\(buddy.id.uuidString)", source: .buddy, title: buddy.name, buddyID: buddy.id, nextRun: nextRun
+            )
+        }
+        let workflowItems: [WispScheduledItem] = workflowStore.workflows.compactMap { workflow in
+            guard workflow.isScheduled == true else { return nil }
+            let nextRun = workflow.graph.nodes
+                .filter { $0.kind == .trigger && $0.text("trigger") == WorkflowTriggerType.schedule.rawValue }
+                .compactMap { nextDailyRun(timeText: $0.text("time"), after: now) }
+                .min()
+            guard let nextRun else { return nil }
+            return WispScheduledItem(
+                id: "workflow-\(workflow.id.uuidString)", source: .workflow, title: workflow.title, buddyID: nil, nextRun: nextRun
+            )
+        }
+        return merged(
+            automationItems: automationItems,
+            buddyItems: buddyItems,
+            workflowItems: workflowItems,
+            buddyIDsOwnedByAutomations: buddyStore.buddyIDsWhoseSchedulesAreOwnedByAutomations
+        )
     }
 }

@@ -104,19 +104,40 @@ import Foundation
     section("app: with Buddies hidden")
     let router = WispWindowRouter.shared
     func sections(hidden: Bool, advanced: Bool = false) -> [WispSection] { WispSection.visibleSections(advancedEnabled: advanced, buddiesHidden: hidden) }
-    check("Study is a section only then", sections(hidden: true).contains(.study) && !sections(hidden: false).contains(.study))
-    check("the Buddies page lands on Today", router.resolvedPage(.buddies, advancedEnabled: true, buddiesHidden: true) == .home)
+    check("Buddies are a section only while shown", !sections(hidden: true).contains(.buddies) && sections(hidden: false).contains(.buddies))
+    check("the Buddies page lands on a new chat", router.resolvedPage(.buddies, advancedEnabled: true, buddiesHidden: true) == .home)
     check("past chats exist only then", router.resolvedPage(.pastBuddyChats, advancedEnabled: true, buddiesHidden: true) == .pastBuddyChats
           && router.resolvedPage(.pastBuddyChats, advancedEnabled: true, buddiesHidden: false) == .buddies)
-    for isAdvanced in [false, true] {
-        let listed = sections(hidden: true, advanced: isAdvanced).flatMap { $0.pages(advancedEnabled: isAdvanced, buddiesHidden: true) }
-        check("every page is reachable from one place (advanced \(isAdvanced))",
-              !listed.contains(.buddies) && Set(listed).count == listed.count
-              && Set([.automations, .workflows, .study, .canvas, .pastBuddyChats]).isSubset(of: listed))
-        let shownBefore = sections(hidden: false, advanced: isAdvanced).flatMap { $0.pages(advancedEnabled: isAdvanced, buddiesHidden: false) }
-        check("bringing Buddies back restores the old pages (advanced \(isAdvanced))",
-              shownBefore.contains(.buddies) && shownBefore.contains(.canvas) && !shownBefore.contains(.pastBuddyChats))
+    for isHidden in [true, false] {
+        for isAdvanced in [false, true] {
+            let listed = sections(hidden: isHidden, advanced: isAdvanced).flatMap { $0.pages(buddiesHidden: isHidden) }
+            let expected = WispPage.allCases.filter { page in
+                !(isHidden && page == .buddies) && !(!isHidden && page == .pastBuddyChats) && (isAdvanced || !page.isHiddenWhenAdvancedIsOff)
+            }
+            check("every page is listed in exactly one place (Buddies hidden \(isHidden), advanced \(isAdvanced))",
+                  Set(listed).count == listed.count && Set(listed) == Set(expected))
+        }
     }
+
+    // MARK: The chat-first window
+
+    let pastChatID = UUID()
+    router.select(.mail)
+    router.select(.general)
+    router.select(.model)
+    router.leaveSidebarList()
+    check("Back from Settings returns to the page before it", router.selectedPage == .mail)
+    router.openChat(pastChatID)
+    router.select(.general)
+    router.leaveSidebarList()
+    check("…and to the past chat that was open", router.selectedPage == .chat && router.openChatID == pastChatID)
+    router.select(WispPage.chat)
+    check("asking for Chat shows the open one, not the past one", router.openChatID == nil)
+    router.select(.workflows)
+    router.select(.mail)
+    router.select(WispSection.jobs)
+    check("a section reopens on its last page", router.selectedPage == .workflows)
+    router.select(.home)
 
     check("a buddy is shown until they are hidden", buddyStore.shownBuddy(withID: repeating.id)?.id == repeating.id)
     WispBuddiesPreference.shared.setHidden(true)

@@ -51,7 +51,7 @@ struct GeneralSettingsPage: View {
             SettingRow(
                 title: "Advanced features",
                 detail: buddiesPreference.isHidden
-                    ? "Shows Brain, and gives Routines, History and Connections their own place."
+                    ? "Shows Brain in Library."
                     : "Shows Brain, and buddy delegation, per-buddy models and sharing."
             ) {
                 Toggle("Advanced features", isOn: $advancedFeatures.isEnabled)

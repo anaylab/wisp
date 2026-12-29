@@ -1628,6 +1628,13 @@ final class CompanionManager: ObservableObject {
         submitTextComposerQuery(typedQuestion)
     }
 
+    /// "New chat": the next question starts without the earlier ones in front of the model. Nothing
+    /// is deleted; the earlier chat stays in History, the sidebar and `conversation.json`.
+    func startNewConversation() {
+        ConversationBoundaryStore.shared.markStart()
+        conversationTranscript.removeAll()
+    }
+
     /// Runs a typed question through the same pipeline as a spoken one: the answer
     /// is spoken and, when it helps, pointed at on screen.
     private func submitTextComposerQuery(_ typedQuery: String) {
@@ -3677,7 +3684,10 @@ final class CompanionManager: ObservableObject {
         historyStore.onConversationHistoryCleared = { [weak self] in
             self?.conversationTranscript.removeAll()
         }
+        // Turns from before the last "New chat" stay out, or a relaunch would undo it.
+        let boundaries = ConversationBoundaryStore.shared.boundaries
         let resumableTurns = historyStore.turnsWorthResumingOnLaunch()
+            .filter { !boundaries.hasStart(after: $0.startedAt) }
         guard !resumableTurns.isEmpty else { return }
         conversationTranscript = ConversationTranscript(restoringTurns: resumableTurns)
         print("🧠 Conversation history: resumed \(resumableTurns.count) recent exchanges")
