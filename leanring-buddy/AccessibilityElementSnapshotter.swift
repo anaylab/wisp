@@ -91,6 +91,61 @@ enum AccessibilityElementSnapshotter {
         }.value
     }
 
+    // MARK: - Exact text
+
+    /// The app the user is in. Typing to Wisp makes Wisp frontmost, so that reads as the app before it.
+    static func applicationInUse() -> NSRunningApplication? {
+        let frontmostApplication = NSWorkspace.shared.frontmostApplication
+        guard frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier else { return frontmostApplication }
+        return FrontmostAppTracker.shared.lastExternalApplication
+            .flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0.bundleIdentifier).first }
+    }
+
+    /// The text showing in an app's front window, letter for letter, one string per element. For what must
+    /// not be misread, such as an email address: reading a picture turns "gmail" into "qmail". Never reads a
+    /// secure field, and only the part of a text area that is scrolled into view. Empty without Accessibility.
+    nonisolated static func exactVisibleText(processIdentifier: pid_t) async -> [String] {
+        guard AXIsProcessTrusted() else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            let deadline = Date().addingTimeInterval(1)
+            let application = AXUIElementCreateApplication(processIdentifier)
+            AXUIElementSetMessagingTimeout(application, perCallMessagingTimeoutSeconds)
+            guard let window = copyElementAttribute(application, attribute: kAXFocusedWindowAttribute)
+                    ?? copyElementAttribute(application, attribute: kAXMainWindowAttribute),
+                  let windowFrame = readElementAttributes(window)?.frame else { return [] }
+
+            var texts: [String] = []
+            var pending = copyChildElements(window).map { (element: $0, depth: 1) }
+            var index = 0
+            while index < pending.count, index < maximumVisitedNodeCount, Date() < deadline {
+                let (element, depth) = pending[index]
+                index += 1
+                AXUIElementSetMessagingTimeout(element, perCallMessagingTimeoutSeconds)
+                let attributes = readElementAttributes(element)
+                let isVisible = attributes?.frame.map { windowFrame.intersects($0) } ?? true
+                if isVisible, let attributes, attributes.subrole != "AXSecureTextField" {
+                    let value = attributes.role == "AXTextArea"
+                        ? visibleText(ofTextArea: element)
+                        : copyStringAttribute(element, attribute: kAXValueAttribute)
+                    texts += [value, attributes.title, attributes.descriptionText].compactMap { $0 }.filter { !$0.isEmpty }
+                }
+                if depth < maximumTreeDepth, shouldDescend(into: attributes, visibleBounds: windowFrame) {
+                    pending += copyChildElements(element).map { (element: $0, depth: depth + 1) }
+                }
+            }
+            return texts
+        }.value
+    }
+
+    private nonisolated static func visibleText(ofTextArea element: AXUIElement) -> String? {
+        var range: CFTypeRef?
+        var text: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXVisibleCharacterRangeAttribute as CFString, &range) == .success, let range,
+              AXUIElementCopyParameterizedAttributeValue(
+                element, kAXStringForRangeParameterizedAttribute as CFString, range, &text) == .success else { return nil }
+        return text as? String
+    }
+
     // MARK: - Walk
 
     /// One element's attributes, read in a single Accessibility round trip.

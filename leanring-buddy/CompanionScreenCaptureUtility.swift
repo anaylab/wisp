@@ -162,12 +162,7 @@ enum CompanionScreenCaptureUtility {
 
     /// The front window of the app the user is in (not Wisp), in AppKit coordinates.
     static func frontWindowFrame() -> CGRect? {
-        var application = NSWorkspace.shared.frontmostApplication
-        if application?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
-            application = FrontmostAppTracker.shared.lastExternalApplication
-                .flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0.bundleIdentifier).first }
-        }
-        guard let processID = application?.processIdentifier,
+        guard let processID = AccessibilityElementSnapshotter.applicationInUse()?.processIdentifier,
               let primaryDisplayHeight = NSScreen.screens.first?.frame.height,
               let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return nil }

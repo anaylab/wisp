@@ -1049,8 +1049,10 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   looked up in Contacts for an **email** address (`EmailAddressList.fieldEntry` → `Sam Chen <sam@…>`); no match leaves To empty
   (an ambiguous name says so); "to me"/"email me"/"send me an email" fill To from the user's own Me card
   (`ContactsDirectory.meCard(asksForAccess:)`), and the sign-off uses the Me card's first name (never the Mac account name, often a
-  handle; no card → no name). Screen-referring requests read the screen's OCR text (capped, fenced as data); a reply's `To:` from
-  the model is kept only if that address is literally in the screen text. "draft an email to sam" alone opens a blank draft with no
+  handle; no card → no name). Screen-referring requests read the screen's OCR text (capped, fenced as data); **a reply's
+  `To:` never comes from a picture** (OCR reads "gmail" as "qmail"; about 1 in 10 tricky addresses came back wrong but valid): the model picks
+  from lines holding addresses that the front window itself reports (`AccessibilityElementSnapshotter.exactVisibleText`, plus the page's text in
+  Chrome/Safari; that text also goes to the model whole, since the picture's can be too garbled to reply to), `EmailAddressList.address(_:writtenIn:)` checks it, and otherwise To stays empty with a notice. "draft an email to sam" alone opens a blank draft with no
   model call. The turn ends once the composer is up (the composer shows "Writing…", with Try again on failure), so talking again
   doesn't kill the draft. **Send (⌘↩) is the only way anything leaves the Mac** — the user's click on a draft they can edit is the
   consent, so there is no confirmation card: `MailAppSender` (AppleScript handler with Apple Event parameters, like

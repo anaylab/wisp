@@ -73,6 +73,34 @@ check(request("text sam saying hi") == nil, "a text is not an email")
 
 // MARK: - Recipient splitting
 
+// MARK: - A reply's address, from the app's own text
+
+let mailWindow = ["Inbox", "From: Robin Vale <robin@example.com>\nSubject: Picnic", "To: Me <me@home.org>", "Cc: Dana <dana.li@school-mail.org>"]
+let addressLines = EmailAddressList.lines(holdingAddressesIn: mailWindow + mailWindow, ownAddresses: ["ME@home.org"])
+check(addressLines == ["From: Robin Vale <robin@example.com>", "Cc: Dana <dana.li@school-mail.org>"], "keeps the lines with addresses, once, without the user's own")
+check(EmailAddressList.address("Robin@Example.com", writtenIn: addressLines) == "robin@example.com", "takes the address as the app has it")
+check(EmailAddressList.address("robin@examp1e.com", writtenIn: addressLines) == nil, "refuses a misread address")
+check(EmailAddressList.address("obin@example.com", writtenIn: addressLines) == nil, "refuses part of an address")
+check(EmailAddressList.address("robin@example.co", writtenIn: addressLines) == nil, "refuses a shortened address")
+check(EmailAddressList.address("me@home.org", writtenIn: addressLines) == nil, "refuses the user's own address")
+check(EmailAddressList.lines(holdingAddressesIn: ["From a@b.com to me@home.org"], ownAddresses: ["me@home.org"]) == ["From a@b.com to (you)"], "keeps the sender when the user is on the same line")
+for cutOff in ["robin@example.co…", "robin@example.co...", "robin@mail.example.c…", "…obin@example.com", "andré.b@example.com", "no address here"] {
+    check(EmailAddressList.lines(holdingAddressesIn: [cutOff]).isEmpty, "leaves out: \(cutOff)")
+}
+for whole in ["Write to robin@example.com.", "'robin@example.com'", "mailto:robin@example.com", "(robin@example.com)"] {
+    check(EmailAddressList.address("robin@example.com", writtenIn: [whole]) != nil, "finds it in: \(whole)")
+}
+let crowded = EmailAddressList.lines(holdingAddressesIn: ["a@b.com " + String(repeating: "x@yy.com ", count: 21) + "last@example.com"])
+check(crowded.count == 1 && EmailAddressList.address("last@example.co", writtenIn: crowded) == nil && crowded[0].hasSuffix("x@yy.com"), "cuts a long line between addresses")
+check(EmailDraftPrompt.systemPrompt(senderFirstName: nil, isReply: true, offersReplyAddresses: true).contains("Exact addresses"), "asks for the sender when there are addresses")
+check(!EmailDraftPrompt.systemPrompt(senderFirstName: nil, isReply: true).contains("To: <"), "asks for no address when there are none")
+check(EmailDraftPrompt.userMessage(request: "r", recipientDisplayName: nil, screenText: nil, exactAddressLines: addressLines).contains("robin@example.com"), "shows the model the exact lines")
+
+let bothTexts = EmailDraftPrompt.userMessage(request: "r", recipientDisplayName: nil, screenText: "Subiec*: picn c", exactWindowText: "Subject: Picnic")
+check(bothTexts.contains("Subject: Picnic") && bothTexts.contains("may be garbled"), "gives the window's exact text, and says the picture's may be garbled")
+check(!EmailDraftPrompt.userMessage(request: "r", recipientDisplayName: nil, screenText: "s").contains("exact"), "says nothing about exact text without any")
+check(EmailDraftPrompt.systemPrompt(senderFirstName: nil, isReply: true).contains("Always write the email"), "tells the model to write, not ask")
+
 let (splitName, splitTopic) = EmailDraftRequestParser.splitRecipient(fromTextAfterTo: "sarah jane about the trip")
 check(splitName == "sarah jane" && splitTopic == "about the trip", "split name/topic")
 let (noName, wholeTopic) = EmailDraftRequestParser.splitRecipient(fromTextAfterTo: "the landlord the heater is broken again")
@@ -130,6 +158,10 @@ check(parsedReplyWithTo?.toAddress == "lee@example.com", "To address read")
 check(parsedReplyWithTo?.subject == "Re: Dinner", "Re subject")
 check(parsedReplyWithTo?.body == "Hi Lee, see you there.", "Cc ignored, tags stripped")
 
+let spacedReply = EmailDraftReplyParser.parse(modelReply: "To: lee@example.com\n\nSubject: Re: Dinner\n\nHi Lee,\n\nSee you there.")
+check(spacedReply?.toAddress == "lee@example.com" && spacedReply?.subject == "Re: Dinner", "blank line between To and Subject")
+check(spacedReply?.body == "Hi Lee,\n\nSee you there.", "and the body starts after them")
+
 let fencedReply = "```\nSubject: Hi\n\nHello there\n```"
 check(EmailDraftReplyParser.parse(modelReply: fencedReply)?.body == "Hello there", "code fence stripped")
 check(EmailDraftReplyParser.parse(modelReply: "No subject, just the body.")?.body == "No subject, just the body.", "no headers → whole body")
@@ -153,9 +185,9 @@ check(EmailAddressList.problemBeforeSending(EmailDraftFields(toField: "s@x.io", 
 
 // MARK: - Prompt and links
 
-let systemPrompt = EmailDraftPrompt.systemPrompt(senderFirstName: "Anay", isReply: true)
+let systemPrompt = EmailDraftPrompt.systemPrompt(senderFirstName: "Anay", isReply: true, offersReplyAddresses: true)
 check(systemPrompt.contains("Sign off with the user's first name: Anay."), "sign-off name")
-check(systemPrompt.contains("never guess an address"), "reply To rule")
+check(systemPrompt.contains("never guess"), "reply To rule")
 check(!EmailDraftPrompt.systemPrompt(senderFirstName: nil, isReply: false).contains("Re:"), "no reply rule for a new email")
 
 let userMessage = EmailDraftPrompt.userMessage(request: "draft an email", recipientDisplayName: "Sam Chen", screenText: String(repeating: "x", count: 5000))
