@@ -45,6 +45,9 @@ nonisolated struct MailInboxMessage: Codable, Equatable, Identifiable, Sendable 
     /// step checks the message id.
     var mailboxNumber: Int = 0
     var messageIndex: Int = 0
+    /// The Reply-To header as Mail gives it, empty when there is none. Read with the body; nil until
+    /// then (and for mail stored before Wisp read it).
+    var replyTo: String? = nil
 
     var id: String { messageID }
 }
@@ -395,6 +398,14 @@ nonisolated enum MailInboxTriagePrompt {
 
 nonisolated enum MailInboxDraftPolicy {
 
+    /// Who a reply to this message goes to.
+    static func toField(answering message: MailInboxMessage, ownAddresses: Set<String>) -> String {
+        MailReplyTarget.toField(
+            senderName: message.senderName, senderAddress: message.senderAddress,
+            replyTo: message.replyTo ?? "", ownAddresses: ownAddresses
+        )
+    }
+
     /// A reply is written ahead only for an important thread whose latest
     /// message asks the user something, came from someone else, recently, and
     /// hasn't been answered.
@@ -527,19 +538,21 @@ nonisolated enum MailInboxScriptOutputParser {
     struct BodyRecord: Equatable, Sendable {
         let body: String
         let hasListUnsubscribeHeader: Bool
+        let replyTo: String
     }
 
-    /// The body script's records: message id, body, list-unsubscribe flag.
+    /// The body script's records: message id, body, list-unsubscribe flag, reply-to.
     static func parseBodies(_ scriptOutput: String) -> [String: BodyRecord] {
         var bodiesByID: [String: BodyRecord] = [:]
         for record in scriptOutput.split(separator: recordSeparator, omittingEmptySubsequences: true) {
             let fields = record.split(separator: fieldSeparator, omittingEmptySubsequences: false).map(String.init)
-            guard fields.count == 3 else { continue }
+            guard fields.count == 4 else { continue }
             let messageID = fields[0].trimmingCharacters(in: CharacterSet(charactersIn: "<> \n\t"))
             guard !messageID.isEmpty else { continue }
             bodiesByID[messageID] = BodyRecord(
                 body: String(fields[1].prefix(MailInboxLimits.bodyExcerptCharacterCount)),
-                hasListUnsubscribeHeader: fields[2].trimmingCharacters(in: .whitespacesAndNewlines) == "true"
+                hasListUnsubscribeHeader: fields[2].trimmingCharacters(in: .whitespacesAndNewlines) == "true",
+                replyTo: fields[3].trimmingCharacters(in: .whitespacesAndNewlines)
             )
         }
         return bodiesByID

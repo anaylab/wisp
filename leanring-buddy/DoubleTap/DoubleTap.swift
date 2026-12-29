@@ -16,10 +16,15 @@ import Observation
 final class DoubleTap {
     static let shared = DoubleTap()
 
-    enum Result { case pasted, notAMessage, stopped, failed(String) }
+    enum Result {
+        case pasted, notAMessage, stopped, failed(String)
+        /// The reply is written, but the chat or field it was for is no longer the one in front.
+        case targetChanged(replyText: String)
+    }
 
     private var task: Task<Void, Never>?
     private static let deadline: Duration = .seconds(60)
+    private static let virtualKeyForD: CGKeyCode = 2
 
     /// Apps where a reply box is plausible: messaging, email and browsers (webmail, web chat).
     /// The small local model cannot reliably tell a reply box from, say, a document, so the
@@ -34,9 +39,21 @@ final class DoubleTap {
     /// True from the shortcut until the paste has settled. A second press meanwhile is ignored.
     var isDrafting: Bool { task != nil }
 
+    @ObservationIgnored private let copyPanel = ProofreadResultPanel()
+
+    /// Offers a reply that couldn't be pasted safely, to copy.
+    func offerToCopy(_ replyText: String) {
+        copyPanel.show(
+            text: replyText,
+            explanation: "You typed or moved on while Wisp was writing, so the reply wasn’t pasted. It’s ready to copy.",
+            title: "Draft Reply"
+        )
+    }
+
     /// Runs once. `completion` arrives on the main actor exactly once.
     func start(completion: @escaping @MainActor (Result) -> Void) {
         guard !isDrafting, !Proofread.shared.isRunning else { return }
+        copyPanel.close()
         // Read the frontmost app now, before anything of ours can take focus.
         let frontmostProcessID = NSWorkspace.shared.frontmostApplication?.processIdentifier
 
@@ -64,6 +81,15 @@ final class DoubleTap {
             return .failed("Draft Reply only works in messaging, email and browser apps.")
         }
 
+        // A held ⌃⌥D repeats, and every repeat would count as typing. The hardware is asked too, because
+        // Wisp keeps the key from the session.
+        for _ in 0..<20 where CGEventSource.keyState(.combinedSessionState, key: Self.virtualKeyForD)
+            || CGEventSource.keyState(.hidSystemState, key: Self.virtualKeyForD) {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        // Read before the screenshot, so the reply is for the chat that was showing then.
+        let target = await Task.detached { DraftReplyTarget.read(processID: frontmostProcessID) }.value
+
         let captures: [CompanionScreenCapture]
         do { captures = try await CompanionScreenCaptureUtility.captureAllScreensAsJPEG() }
         catch { return .failed("Wisp couldn’t capture the screen. Check Screen Recording permission.") }
@@ -78,8 +104,11 @@ final class DoubleTap {
             case .notAMessage:
                 return .notAMessage
             case .reply(let replyText):
-                // The user must still be in the same app, or the paste would land somewhere else.
-                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == frontmostProcessID else { return .stopped }
+                // The paste goes wherever the cursor is, so it must still be where the reply was asked for.
+                let currentTarget = await Task.detached { DraftReplyTarget.read(processID: frontmostProcessID) }.value
+                if Task.isCancelled { return .stopped }
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == frontmostProcessID,
+                      target.isStillTheSame(as: currentTarget) else { return .targetChanged(replyText: replyText) }
                 return await Self.paste(replyText) ? .pasted : .failed("Wisp couldn’t paste the draft.")
             }
         } catch is CancellationError {

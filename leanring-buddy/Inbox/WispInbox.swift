@@ -43,7 +43,22 @@ nonisolated struct WispInboxLayout: Equatable, Sendable {
     let hiddenCount: Int
 }
 
-nonisolated enum WispInboxPolicy {
+nonisolated /// Rows the user dismissed since launch. An id that stands for a condition ("Listening is paused")
+/// is forgotten once the condition clears, so the next time it happens it shows again.
+struct WispInboxDismissals: Equatable {
+    private var dismissedIDs: Set<String> = []
+
+    mutating func dismiss(id: String) { dismissedIDs.insert(id) }
+    mutating func conditionCleared(id: String) { dismissedIDs.remove(id) }
+    func isDismissed(id: String) -> Bool { dismissedIDs.contains(id) }
+
+    /// Each request for approval is its own row: dismissing one says nothing about the next.
+    static func approvalID(forConfirmationWithID confirmationID: UUID) -> String {
+        "confirmation-\(confirmationID.uuidString)"
+    }
+}
+
+enum WispInboxPolicy {
     /// Enough to act on at a glance; the rest sit behind "Show more".
     static let defaultVisibleLimit = 3
 

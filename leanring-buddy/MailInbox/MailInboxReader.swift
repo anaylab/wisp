@@ -247,9 +247,29 @@ nonisolated enum MailInboxReader {
     """
 
     /// The body script: for each "mailbox<TAB>index<TAB>message id" argument,
-    /// the start of the body and whether it has a List-Unsubscribe header,
-    /// checked against the id so a shifted index never reads the wrong mail.
-    private static let bodyScriptSource = scriptHelpers + """
+    /// the start of the body, whether it has a List-Unsubscribe header, and its Reply-To,
+    /// checked against the id so a shifted index never reads the wrong mail. A message that has moved is
+    /// looked for nearby, and the shift is kept for the ones after it.
+    private static let bodyScriptSource = scriptHelpers + MailInboxMessageFinder.scriptSource + """
+    on wispmailsource(sourceMailbox)
+        script mailSource
+            property foundMessage : missing value
+            on idat(messageIndex)
+                try
+                    tell application "Mail"
+                        with timeout of 600 seconds
+                            set my foundMessage to message messageIndex of sourceMailbox
+                            return message id of (my foundMessage)
+                        end timeout
+                    end tell
+                on error
+                    return ""
+                end try
+            end idat
+        end script
+        return mailSource
+    end wispmailsource
+
     on run argv
         set excerptLength to (item 1 of argv) as integer
         set budgetSeconds to (item 2 of argv) as integer
@@ -258,10 +278,17 @@ nonisolated enum MailInboxReader {
         set startDate to current date
         set outputText to ""
         set bodyCount to 0
+        set failedSearchCount to 0
+        set mailSources to {}
+        set knownShifts to {}
         tell application "Mail"
             with timeout of 600 seconds
                 set inboxMailboxes to mailboxes of inbox
                 if (count of inboxMailboxes) is 0 then set inboxMailboxes to {inbox}
+                repeat with mailboxNumber from 1 to (count of inboxMailboxes)
+                    set end of mailSources to my wispmailsource(item mailboxNumber of inboxMailboxes)
+                    set end of knownShifts to 0
+                end repeat
                 repeat with argumentIndex from 3 to (count of argv)
                     if ((current date) - startDate) > budgetSeconds then exit repeat
                     set AppleScript's text item delimiters to tab
@@ -271,8 +298,15 @@ nonisolated enum MailInboxReader {
                         set mailboxNumber to (item 1 of locationParts) as integer
                         set messageIndex to (item 2 of locationParts) as integer
                         set expectedID to item 3 of locationParts
-                        set currentMessage to message messageIndex of (item mailboxNumber of inboxMailboxes)
-                        if (message id of currentMessage) is expectedID then
+                        set mailSource to item mailboxNumber of mailSources
+                        set searchReach to \(MailInboxMessageFinder.reach)
+                        if failedSearchCount ≥ \(MailInboxMessageFinder.maximumFailedSearches) then set searchReach to 0
+                        set foundIndex to my wispfind(mailSource, messageIndex + (item mailboxNumber of knownShifts), expectedID, searchReach)
+                        if foundIndex is 0 then
+                            if searchReach > 0 then set failedSearchCount to failedSearchCount + 1
+                        else
+                            set item mailboxNumber of knownShifts to foundIndex - messageIndex
+                            set currentMessage to mailSource's foundMessage
                             set bodyText to ""
                             try
                                 set bodyText to my wispclip(content of currentMessage, excerptLength)
@@ -281,7 +315,11 @@ nonisolated enum MailInboxReader {
                             try
                                 if (count of (headers of currentMessage whose name is "List-Unsubscribe")) > 0 then set listFlag to "true"
                             end try
-                            set outputText to outputText & my wispclean(expectedID) & fieldSeparator & my wispclean(bodyText) & fieldSeparator & listFlag & recordSeparator
+                            set replyText to ""
+                            try
+                                set replyText to reply to of currentMessage
+                            end try
+                            set outputText to outputText & my wispclean(expectedID) & fieldSeparator & my wispclean(bodyText) & fieldSeparator & listFlag & fieldSeparator & my wispclean(replyText) & recordSeparator
                             set bodyCount to bodyCount + 1
                         end if
                     end try

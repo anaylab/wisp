@@ -181,11 +181,32 @@ check(located.first?.isBodyRead == false, "inbox record without body is not body
 check(located.first?.mailboxNumber == 2 && located.first?.messageIndex == 36410, "location read")
 check(parsed.first?.isBodyRead == true, "13-field record with body counts as read")
 
-let bodiesOutput = ["<loc@mail>" + fs + "Can you call me?" + fs + "false", "x@mail" + fs + "Sale" + fs + "true\n", "bad"].joined(separator: rs)
+let bodiesOutput = ["<loc@mail>" + fs + "Can you call me?" + fs + "false" + fs + "Robin <robin@example.com>", "x@mail" + fs + "Sale" + fs + "true" + fs + "\n", "bad"].joined(separator: rs)
 let bodies = MailInboxScriptOutputParser.parseBodies(bodiesOutput)
 check(bodies.count == 2, "two body records, bad one skipped")
 check(bodies["loc@mail"]?.body == "Can you call me?", "body keyed by trimmed id")
-check(bodies["x@mail"]?.hasListUnsubscribeHeader == true, "list flag read, trailing newline ignored")
+check(bodies["x@mail"]?.hasListUnsubscribeHeader == true, "list flag read")
+check(bodies["loc@mail"]?.replyTo == "Robin <robin@example.com>", "reply-to read")
+check(bodies["x@mail"]?.replyTo == "", "no reply-to is empty, trailing newline ignored")
+
+// MARK: - Who a reply goes to
+
+func replyField(_ replyTo: String?) -> String {
+    var answered = message()
+    answered.replyTo = replyTo
+    return MailInboxDraftPolicy.toField(answering: answered, ownAddresses: ["me@example.com"])
+}
+check(replyField(nil) == "Sam Chen <sam@example.com>", "reply-to not read → the sender")
+check(replyField("") == "Sam Chen <sam@example.com>", "no reply-to → the sender")
+check(replyField("missing value") == "Sam Chen <sam@example.com>", "no address in reply-to → the sender")
+check(replyField("Robin <robin@example.com>") == "robin@example.com", "reply-to before the sender")
+check(replyField("SAM@example.com") == "Sam Chen <SAM@example.com>", "reply-to that is the sender keeps the name")
+check(replyField("me@example.com, team@example.com") == "team@example.com", "the user's own address is skipped")
+check(replyField("Me@Example.com") == "Sam Chen <sam@example.com>", "only the user's own address → the sender")
+
+let storedBefore = #"{"messageID":"a","accountName":"W","senderName":"S","senderAddress":"s@x.com","toAddresses":[],"ccAddresses":[],"subject":"x","receivedAt":0,"bodyExcerpt":"","isRead":true,"wasRepliedTo":false,"hasListUnsubscribeHeader":false,"hasBulkPrecedenceHeader":false,"isBodyRead":true,"mailboxNumber":1,"messageIndex":2}"#
+let readBack = try? JSONDecoder().decode(MailInboxMessage.self, from: Data(storedBefore.utf8))
+check(readBack != nil && readBack?.replyTo == nil, "mail stored by an earlier version still opens, reply-to unknown")
 
 // MARK: - Live-run fixes
 
@@ -222,6 +243,44 @@ check(MailInboxImportancePolicy.bodyForReading("ci run   \n\n\n\n\nView run\n\n\
 check(MailInboxImportancePolicy.previewLine(of: "\u{FFFC}\n\u{FFFC}\nRECALL\u{200C}\u{034F} ALERT") == "RECALL ALERT",
       "image placeholders and zero-width padding dropped")
 check(MailInboxImportancePolicy.bodyForReading("\u{FFFC}\n\u{FFFC}\n\u{FFFC}\nHello") == "Hello", "no gap where images were")
+
+// MARK: - Finding a message that moved
+
+/// Runs the real finder over a made-up mailbox; returns "position/number of places tried".
+func positionFound(of expectedID: String, from startIndex: Int, in ids: [String], reach: Int = MailInboxMessageFinder.reach) -> String {
+    let script = MailInboxMessageFinder.scriptSource + """
+    script fakeMailbox
+        property ids : {\(ids.map { "\"\($0)\"" }.joined(separator: ", "))}
+        property tries : 0
+        on idat(position)
+            set my tries to (my tries) + 1
+            if position > (count of my ids) then return ""
+            return item position of my ids
+        end idat
+    end script
+    set foundPosition to wispfind(fakeMailbox, \(startIndex), "\(expectedID)", \(reach))
+    return (foundPosition as text) & "/" & (fakeMailbox's tries)
+    """
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+    process.arguments = ["-e", script]
+    let output = Pipe()
+    process.standardOutput = output
+    try? process.run()
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+let mailboxIDs = (1...30).map { "m\($0)" }
+check(positionFound(of: "m5", from: 5, in: mailboxIDs) == "5/1", "a message that hasn't moved costs one look")
+check(positionFound(of: "m6", from: 5, in: mailboxIDs) == "6/2", "one new email → found one place on")
+check(positionFound(of: "m4", from: 5, in: mailboxIDs) == "4/3", "one deleted email → found one place back")
+check(positionFound(of: "m15", from: 5, in: mailboxIDs).hasPrefix("15/"), "found at the edge of the reach")
+check(positionFound(of: "m16", from: 5, in: mailboxIDs).hasPrefix("0/"), "beyond the reach → not found, never another message")
+check(positionFound(of: "gone", from: 2, in: mailboxIDs) == "0/12", "a deleted message → not found, never looks before the first")
+check(positionFound(of: "m30", from: 31, in: mailboxIDs) == "30/3", "past the end of the mailbox is just empty")
+check(positionFound(of: "m6", from: 5, in: mailboxIDs, reach: 0) == "0/1", "no reach → only the expected place")
 
 print("\(checkCount - failureCount)/\(checkCount) checks passed")
 exit(failureCount == 0 ? 0 : 1)

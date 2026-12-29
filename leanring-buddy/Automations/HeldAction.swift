@@ -17,6 +17,15 @@ enum HeldActionState: String, Codable {
     /// Wisp can't tell whether it ran. Never run again; the user checks and dismisses it.
     case mayHaveHappened
 
+    /// Said wherever the action is listed. Only `.waiting` can still be answered.
+    var statusText: String {
+        switch self {
+        case .waiting: return "Waiting for your OK"
+        case .running: return "Running…"
+        case .mayHaveHappened: return "This may have happened"
+        }
+    }
+
     /// A state this version doesn't know must never be one that can run.
     init(from decoder: Decoder) throws {
         let rawValue = try? decoder.singleValueContainer().decode(String.self)

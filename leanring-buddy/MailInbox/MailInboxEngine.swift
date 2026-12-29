@@ -197,6 +197,11 @@ final class MailInboxEngine: ObservableObject {
     private func stopClock() {
         clockTimer?.invalidate()
         clockTimer = nil
+        cancelSync()
+    }
+
+    /// The cancelled sync changes nothing from here on: it checks after every wait.
+    private func cancelSync() {
         syncTask?.cancel()
         syncTask = nil
         syncPhase = .idle
@@ -220,7 +225,8 @@ final class MailInboxEngine: ObservableObject {
         guard syncTask == nil, preferences.isEnabled else { return }
         syncTask = Task { @MainActor [weak self] in
             await self?.runSync(launchesMail: launchesMail)
-            self?.syncTask = nil
+            // A cancelled sync was already let go, and another may have taken its place.
+            if !Task.isCancelled { self?.syncTask = nil }
         }
     }
 
@@ -231,6 +237,7 @@ final class MailInboxEngine: ObservableObject {
         var messages: [MailInboxMessage]
         do {
             messages = try await readMessagesFullyOrFromCache(launchesMail: launchesMail)
+            try Task.checkCancellation()
             // Bodies already read on an earlier sync are kept, so only new
             // mail costs a body read.
             let previousMessagesByID = Dictionary(
@@ -242,18 +249,22 @@ final class MailInboxEngine: ObservableObject {
                 messages[messageIndex].bodyExcerpt = previous.bodyExcerpt
                 messages[messageIndex].hasListUnsubscribeHeader = previous.hasListUnsubscribeHeader
                 messages[messageIndex].isBodyRead = true
+                messages[messageIndex].replyTo = previous.replyTo
             }
             // Show the list as soon as the headers are in.
             threads = MailInboxThread.threads(from: messages)
             syncPhase = .syncing("Checking who's who…")
             try await refreshUserSignalsIfNeeded()
+            try Task.checkCancellation()
             messages = try await readMissingBodies(of: messages)
         } catch let readerError as MailInboxReaderError {
+            guard !Task.isCancelled else { return }
             mailInboxLog.error("sync failed: \(readerError.localizedDescription, privacy: .public)")
             // Mail being closed on an automatic sync isn't a failure worth a red line.
             syncPhase = readerError == .mailNotRunning && !launchesMail ? .idle : .failed(readerError.localizedDescription)
             return
         } catch {
+            guard !Task.isCancelled else { return }
             mailInboxLog.error("sync failed: \(error.localizedDescription, privacy: .public)")
             syncPhase = .failed(error.localizedDescription)
             return
@@ -300,7 +311,9 @@ final class MailInboxEngine: ObservableObject {
         for (threadIndex, thread) in unsureThreads.prefix(MailInboxLimits.maximumModelTriagesPerSync).enumerated() {
             guard !Task.isCancelled, preferences.isEnabled else { return }
             syncPhase = .syncing("Sorting \(threadIndex + 1) of \(min(unsureThreads.count, MailInboxLimits.maximumModelTriagesPerSync))…")
-            if let verdict = await askModelToSort(thread) {
+            let verdict = await askModelToSort(thread)
+            guard !Task.isCancelled else { return }
+            if let verdict {
                 sortRecords[thread.threadKey] = MailInboxSortRecord(verdict: verdict, latestMessageID: thread.latestMessage.messageID)
                 saveState()
             }
@@ -318,6 +331,7 @@ final class MailInboxEngine: ObservableObject {
                 _ = try? await writeDraft(for: thread, priority: .background)
             }
         }
+        guard !Task.isCancelled else { return }
         mailInboxLog.notice("sync finished: \(self.threads(in: .important).count, privacy: .public) important, \(self.drafts.count, privacy: .public) drafts")
         syncPhase = .idle
     }
@@ -329,11 +343,13 @@ final class MailInboxEngine: ObservableObject {
         let cachedMessages = threads.flatMap(\.messages)
         if !cachedMessages.isEmpty, let lastFullReadAt, Date().timeIntervalSince(lastFullReadAt) < Self.fullReadIntervalSeconds {
             let recentIDs = try await MailInboxReader.readRecentMessageIDs(launchesMail: launchesMail)
+            try Task.checkCancellation()
             if recentIDs == Set(cachedMessages.map(\.messageID)) {
                 return cachedMessages
             }
         }
         let freshMessages = try await MailInboxReader.readInboxMessages(launchesMail: launchesMail)
+        try Task.checkCancellation()
         lastFullReadAt = Date()
         return freshMessages
     }
@@ -342,8 +358,9 @@ final class MailInboxEngine: ObservableObject {
     /// newest first, as many as fit the body step's time budget.
     private func readMissingBodies(of messages: [MailInboxMessage]) async throws -> [MailInboxMessage] {
         let unreadMessages = messages
-            .filter { !$0.isBodyRead }
+            .filter { !$0.isBodyRead || $0.replyTo == nil }
             .sorted { first, second in
+                if first.isBodyRead != second.isBodyRead { return !first.isBodyRead }
                 let firstAutomated = MailInboxImportancePolicy.looksAutomated(senderAddress: first.senderAddress)
                 let secondAutomated = MailInboxImportancePolicy.looksAutomated(senderAddress: second.senderAddress)
                 if firstAutomated != secondAutomated { return !firstAutomated }
@@ -358,6 +375,7 @@ final class MailInboxEngine: ObservableObject {
             readMessage.bodyExcerpt = bodyRecord.body
             readMessage.hasListUnsubscribeHeader = bodyRecord.hasListUnsubscribeHeader
             readMessage.isBodyRead = true
+            readMessage.replyTo = bodyRecord.replyTo
             return readMessage
         }
     }
@@ -450,15 +468,16 @@ final class MailInboxEngine: ObservableObject {
         guard let parsedDraft = EmailDraftReplyParser.parse(modelReply: turn.text) else { throw EmptyDraftError() }
         let draft = MailInboxDraft(
             messageID: latest.messageID,
-            toField: latest.senderName.isEmpty
-                ? latest.senderAddress
-                : EmailAddressList.fieldEntry(displayName: latest.senderName, address: latest.senderAddress),
+            toField: MailInboxDraftPolicy.toField(answering: latest, ownAddresses: userSignals.ownAddresses),
             subject: MailInboxDraftPolicy.replySubject(for: latest.subject),
             body: parsedDraft.body,
             writtenAt: Date()
         )
-        drafts[thread.threadKey] = draft
-        saveState()
+        // The mail may have been forgotten while the model was writing.
+        if !Task.isCancelled, threads.contains(where: { $0.threadKey == thread.threadKey }) {
+            drafts[thread.threadKey] = draft
+            saveState()
+        }
         return draft
     }
 
@@ -483,20 +502,20 @@ final class MailInboxEngine: ObservableObject {
 
     /// Opens the reply in the composer: the draft written ahead, or one written now.
     func reply(to thread: MailInboxThread) {
-        if let readyDraft = draft(for: thread) {
+        let latest = thread.latestMessage
+        let readyDraft = draft(for: thread)
+        if let readyDraft, latest.replyTo != nil {
             EmailComposerWindowController.shared.open(
-                with: EmailDraftFields(toField: readyDraft.toField, subject: readyDraft.subject, body: readyDraft.body),
+                with: EmailDraftFields(toField: toField(answering: latest), subject: readyDraft.subject, body: readyDraft.body),
                 isWriting: false
             )
             return
         }
-        let latest = thread.latestMessage
         let composerController = EmailComposerWindowController.shared
         let composerModel = composerController.open(
             with: EmailDraftFields(
-                toField: latest.senderName.isEmpty
-                    ? latest.senderAddress
-                    : EmailAddressList.fieldEntry(displayName: latest.senderName, address: latest.senderAddress),
+                // Left empty until Mail has said where replies go.
+                toField: latest.replyTo == nil ? "" : toField(answering: latest),
                 subject: MailInboxDraftPolicy.replySubject(for: latest.subject)
             ),
             isWriting: true
@@ -505,14 +524,24 @@ final class MailInboxEngine: ObservableObject {
             composerModel.phase = .writing
             composerController.draftWritingTask = Task { @MainActor [weak self] in
                 guard let self else { return }
+                let answered = await self.readingReplyToIfNeeded(latest)
+                guard !Task.isCancelled else { return }
+                let toField = self.toField(answering: answered)
                 do {
-                    let writtenDraft = try await self.writeDraft(for: thread, priority: .interactive)
+                    let writtenDraft: MailInboxDraft
+                    if let readyDraft { writtenDraft = readyDraft } else {
+                        writtenDraft = try await self.writeDraft(for: thread, priority: .interactive)
+                    }
                     guard !Task.isCancelled else { return }
-                    composerModel.fillWrittenDraft(subject: writtenDraft.subject, body: writtenDraft.body, toAddressFromScreen: nil)
+                    composerModel.fillWrittenDraft(subject: writtenDraft.subject, body: writtenDraft.body, toAddressFromScreen: toField)
+                    if answered.replyTo == nil {
+                        composerModel.noticeText = "Mail didn't say where replies to this go, so To is the sender's address."
+                    }
                 } catch is CancellationError {
                     return
                 } catch {
                     guard !Task.isCancelled else { return }
+                    if composerModel.draftFields.toField.isEmpty { composerModel.draftFields.toField = toField }
                     composerModel.showWritingFailure(
                         "I couldn't write the reply (\(error.localizedDescription)). Write it here, or try again.",
                         retry: { writeIntoComposer() }
@@ -521,6 +550,20 @@ final class MailInboxEngine: ObservableObject {
             }
         }
         writeIntoComposer()
+    }
+
+    private func toField(answering message: MailInboxMessage) -> String {
+        MailInboxDraftPolicy.toField(answering: message, ownAddresses: userSignals.ownAddresses)
+    }
+
+    /// Asks Mail for the Reply-To of a message whose body hasn't been read. Unchanged when Mail is
+    /// closed or doesn't answer.
+    private func readingReplyToIfNeeded(_ message: MailInboxMessage) async -> MailInboxMessage {
+        guard message.replyTo == nil, MailInboxReader.isMailRunning,
+              let bodyRecord = try? await MailInboxReader.readBodies(of: [message])[message.messageID] else { return message }
+        var readMessage = message
+        readMessage.replyTo = bodyRecord.replyTo
+        return readMessage
     }
 
     /// The user moved a thread to the other bucket. Remembered for its sender.
@@ -545,13 +588,17 @@ final class MailInboxEngine: ObservableObject {
 
     /// Forgets everything the Inbox stored (it re-reads Mail on the next sync).
     func clearStoredMail() {
+        // A sync still running would put back what it had read.
+        cancelSync()
         threads = []
         sortRecords = [:]
         drafts = [:]
         answeredMessageIDs = []
         lastSyncAt = nil
         lastFullReadAt = nil
-        try? FileManager.default.removeItem(at: Self.stateFileURL)
+        // On the saving queue, so a save already waiting can't land after the delete.
+        let fileURL = Self.stateFileURL
+        Self.stateWriteQueue.sync { try? FileManager.default.removeItem(at: fileURL) }
     }
 
     /// A draft sent from the composer: find the thread it answers and mark it.
@@ -559,8 +606,9 @@ final class MailInboxEngine: ObservableObject {
         let sentSubject = MailInboxThread.normalizedSubject(subject)
         let sentAddresses = Set(EmailAddressList.parse(toField).addresses.map { $0.lowercased() })
         guard let answeredThread = threads.first(where: { thread in
-            MailInboxThread.normalizedSubject(thread.subject) == sentSubject
-                && sentAddresses.contains(MailInboxImportancePolicy.normalizedAddress(thread.latestMessage.senderAddress))
+            let answeredAddresses = EmailAddressList.parse(self.toField(answering: thread.latestMessage)).addresses + [thread.latestMessage.senderAddress]
+            return MailInboxThread.normalizedSubject(thread.subject) == sentSubject
+                && answeredAddresses.contains { sentAddresses.contains(MailInboxImportancePolicy.normalizedAddress($0)) }
         }) else { return }
         answeredMessageIDs.insert(answeredThread.latestMessage.messageID)
         drafts[answeredThread.threadKey] = nil

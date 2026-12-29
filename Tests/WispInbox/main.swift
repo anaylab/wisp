@@ -47,4 +47,18 @@ check(savedLayout.shownIDs == savedActions.map(\.id), "saved actions were \(save
 check(WispInboxPolicy.layout(of: []).shownIDs.isEmpty, "empty")
 check(WispInboxPolicy.layout(of: many, visibleLimit: 0).hiddenCount == 6, "zero limit")
 
+// Dismissing one approval leaves the next one showing.
+let firstRequest = UUID(), secondRequest = UUID()
+var dismissals = WispInboxDismissals()
+dismissals.dismiss(id: WispInboxDismissals.approvalID(forConfirmationWithID: firstRequest))
+check(dismissals.isDismissed(id: WispInboxDismissals.approvalID(forConfirmationWithID: firstRequest)), "a dismissed approval came back")
+check(!dismissals.isDismissed(id: WispInboxDismissals.approvalID(forConfirmationWithID: secondRequest)), "a later approval was hidden")
+
+// A condition that cleared shows again the next time, and leaves the others alone.
+dismissals.dismiss(id: "ollama")
+dismissals.dismiss(id: "listening-paused")
+dismissals.conditionCleared(id: "ollama")
+check(!dismissals.isDismissed(id: "ollama"), "a cleared condition stayed dismissed")
+check(dismissals.isDismissed(id: "listening-paused"), "clearing one condition brought back another")
+
 if failures == 0 { print("WispInbox: all checks passed") } else { exit(1) }

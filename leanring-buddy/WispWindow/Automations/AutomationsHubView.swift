@@ -557,8 +557,10 @@ private struct JobListRow: View {
     /// Running, Wisp's reason for pausing it, or how the last run went.
     private var lastResultLine: String {
         if isRunning { return "Running…" }
-        let waitingCount = heldActionStore.actions(ofAutomationWithID: automation.id).count
+        let heldActions = heldActionStore.actions(ofAutomationWithID: automation.id)
+        let waitingCount = heldActions.filter { $0.state == .waiting }.count
         if waitingCount > 0 { return waitingCount == 1 ? "1 action needs your OK" : "\(waitingCount) actions need your OK" }
+        if let unansweredState = heldActions.first?.state { return unansweredState.statusText }
         if JobListPolicy.wasPausedByWisp(automation), let pausedReason = automation.pausedReason { return pausedReason }
         let lastAnswer = heldActionStore.results(ofAutomationWithID: automation.id).max { $0.resolvedAt < $1.resolvedAt }
         let lastEvent = JobListPolicy.lastEvent(

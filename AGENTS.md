@@ -394,7 +394,7 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   Skip, hold-to-end, last thing held back; breaks swap in a breathing halo + "Breathe in/out" caption). Sessions start on the Study page; with none running the notch says nothing about studying. Not built yet: a voice command, Do Not Disturb.
   **Study buddy**: a `BuddyCharacter` companion (fixed hue) in the notch flank (dot = offer waiting), the hover card's ring and the window; `StudySessionController` holds `buddyMessage` (speech bubble, optional one-tap offer: +5 min / Resume / Start) and speaks up on its own via `StudyBuddyNudgePlanner`, cheers on wins and held-back distractions.
   Tested by `Tests/StudyMode`.
-- **Needs you** (on a new chat, above Coming up): `NeedsYouList` builds one list from the pending tool confirmation, failed/interrupted tasks, automation attention items (`AutomationEngine.needsYou`), health problems and unseen finished results (`FinishedWorkInbox`), and `WispInboxPolicy` orders and caps it (3 shown, "Show N more"). Approvals always show. Rendering only; no store was changed. **Next up** (`AutomationNextRunsTile`) likewise reads one merged list (`WispScheduledPolicy`) instead of only `AutomationEngine.nextRuns`, so buddies on their own schedule and scheduled workflows show there too; "Show all" groups it by day.
+- **Needs you** (on a new chat, above Coming up): `NeedsYouList` builds one list from the pending tool confirmation, failed/interrupted tasks, automation attention items (`AutomationEngine.needsYou`), health problems and unseen finished results (`FinishedWorkInbox`), and `WispInboxPolicy` orders and caps it (3 shown, "Show N more"). Approvals always show. Dismissals last until relaunch (`WispInboxDismissals`): each approval has its own id, and a condition's fixed id (paused, Ollama, voice server) is forgotten once it clears. Rendering only; no store was changed. **Next up** (`AutomationNextRunsTile`) likewise reads one merged list (`WispScheduledPolicy`) instead of only `AutomationEngine.nextRuns`, so buddies on their own schedule and scheduled workflows show there too; "Show all" groups it by day.
 - **Quick add and first run**: `AutomationQuickAddRouter` / `AutomationQuickAddPlanner` (`QuickAdd/`) are asked first by
   `sendTranscriptToClaudeWithScreenshot` (voice, composer and Today's ask bar alike): "remind me…", "every…", "when…" open the draft card
   (`WispWindowRouter.presentAutomationDraft`) instead of a model turn; biased toward not matching, "remind me in 10 minutes"/timers stay with
@@ -992,7 +992,7 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   message` in ~2–25s, so the inbox script reads each field of *every* message once and slices the recent ≤200 (14 days, newest end
   found from the date list); full read ~40s warm, ~160s cold. A `whose date received >` filter was slower still (>4 min). Bodies come
   from a second script (`content` + a List-Unsubscribe header check per message, ~5s each, 90s budget, ≤80 asked, people before
-  automated senders, newest first, located by mailbox number + index and checked against the message id) and are **cached in
+  automated senders, newest first, located by mailbox number + index and checked against the message id; a message that has moved because mail arrived or was deleted is looked for up to 10 places either side, `MailInboxMessageFinder`) and are **cached in
   inbox.json**, so later syncs read only new bodies. Each sync first runs a quick id-only check (~50s) and reuses the stored messages
   unless the ids changed or the last full read (`lastFullReadAt`, saved) is over an hour old. A thread whose latest body isn't read
   yet may only be sorted into Everything else. A quick probe (`count of accounts`) runs first so a missing permission is told apart
@@ -1017,8 +1017,8 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   makes it stale. Reply opens the existing email composer (drafted or written now); **Send there is the only way anything leaves**.
   A send from the composer posts `.wispEmailSent`, which marks the thread answered and drops its draft. The model is the **local one**
   unless "Use Wisp's chat model" is on (labelled with where mail goes). State in `inbox.json` (0600, via `WispDemoMode`; demo mode never
-  syncs); "Forget stored mail" deletes it. Today's Needs you shows "N important emails" (+ drafts ready). Not built yet: feeding
-  senders into the Brain's people pages, choosing which Mail accounts, a notch surface. Tested by `Tests/MailInbox`.
+  syncs); "Forget stored mail" stops a running sync, then deletes it on the saving queue (**after every `await` a sync or draft checks it is still wanted before it stores anything**). A reply goes to the message's **Reply-To** before its sender (`MailInboxDraftPolicy.toField`; the body script reads it, nil = not read yet, and then Reply asks Mail first). Today's Needs you shows "N important emails" (+ drafts ready). Not built yet: feeding
+  senders into the Brain's people pages, choosing which Mail accounts, a notch surface. Tested by `Tests/MailInbox` and `Tests/MailInboxEngine` (the real engine with a fake Mail and model).
 - **Meetings** (`Meetings/`, `WispWindow/Meetings/`, phase 2 of `docs/rowboat-merge-plan.md`, from Rowboat's note taker): notes for
   calls. **It never records on its own.** `MeetingDetectionMonitor` (5s poll) reads which processes capture the mic (quiet mode's Core
   Audio read) and, with Calendar access already given, events ±30 min with their attendees (EventKit, never prompts). A known meeting app
@@ -1383,7 +1383,9 @@ panel is open. Geometry (`NotchGeometry`) comes from `safeAreaInsets` +
 `auxiliaryTopLeftArea/auxiliaryTopRightArea`, falling back to a floating pill under the menu
 bar on non-notch Macs. The menu bar `NSStatusItem` remains, now as the settings entry point.
 
-**Global Push-To-Talk Shortcut**: Uses a listen-only `CGEvent` tap rather than an AppKit
+**Global Push-To-Talk Shortcut**: A second, active tap (`handleChordLetterTap`), enabled only while the chord is held,
+keeps Wisp's own letters (⌃⌥A/S/R/P/U/D) from also typing into the app; digits, arrows and Esc always pass (`Tests/TalkChordLetters`).
+Everything else uses a listen-only `CGEvent` tap rather than an AppKit
 global monitor, so modifier-based shortcuts like ctrl+option are detected reliably in the
 background. Bindings are data-driven via `ShortcutBindingStore` (the source of truth for the
 notch cheat-sheet and Settings → Shortcuts), which pushes live values into the plain
@@ -1545,10 +1547,11 @@ Press ⌃⌥U (Talk chord + U) or choose "Summarize This Window" in the menu bar
 The hotkey is fixed at U (`GlobalPushToTalkShortcutMonitor.summarizeKeyCode`), not yet in `ShortcutBindingStore`.
 
 ### Double Tap reply (adapted from Sentient OS, AGPL-3.0; see `NOTICE`)
-Put the cursor in an email or chat reply box and press ⌃⌥D (Talk chord + D) or choose "Draft Reply in Focused Box". Wisp screenshots the display under the pointer, asks the local vision model for a reply using the Brain "about you" notes (`MemoryStore.promptInstructions()`), and pastes it as an unsent draft (pasteboard + ⌘V, clipboard restored). Only runs in messaging, email and browser apps (`DoubleTap.replyCapableBundleIdentifiers`): tested with the 3B model, it answered a code-editor screenshot with a reply instead of `NOT_A_MESSAGE`, and pasted a copy of the document into TextEdit, so the app allowlist is the real guard and the sentinel is only a second check. In a browser it can still paste a junk draft into a non-reply field. The island shows thinking, then success or error. Not ported: caret light, vault and writing-style samples, other providers, the right-⌘ double-tap gesture.
+Put the cursor in an email or chat reply box and press ⌃⌥D (Talk chord + D) or choose "Draft Reply in Focused Box". Wisp screenshots the display under the pointer, asks the local vision model for a reply using the Brain "about you" notes (`MemoryStore.promptInstructions()`), and pastes it as an unsent draft (pasteboard + ⌘V, clipboard restored). It pastes only if the same app and field have the cursor and nothing was typed or clicked since the screenshot (`DraftReplyTarget`, `Tests/DraftReply`); otherwise the reply is offered to copy. Only runs in messaging, email and browser apps (`DoubleTap.replyCapableBundleIdentifiers`): tested with the 3B model, it answered a code-editor screenshot with a reply instead of `NOT_A_MESSAGE`, and pasted a copy of the document into TextEdit, so the app allowlist is the real guard and the sentinel is only a second check. In a browser it can still paste a junk draft into a non-reply field. The island shows thinking, then success or error. Not ported: caret light, vault and writing-style samples, other providers, the right-⌘ double-tap gesture.
 | File | Approx. lines | What it does |
 |---|---|---|
-| `DoubleTap/DoubleTap.swift` | ~105 | One run at a time: capture cursor display, draft, verify the same app is frontmost, paste, restore clipboard. |
+| `DoubleTap/DoubleTap.swift` | ~105 | One run at a time: capture cursor display, draft, verify the cursor is still where it was, paste, restore clipboard. |
+| `DoubleTap/DraftReplyTarget.swift` | ~50 | App, focused field and key/click counts when the draft was asked for, and whether they still hold. |
 | `DoubleTap/DoubleTapInference.swift` | ~95 | Ollama vision call; `NOT_A_MESSAGE` verdict parser; reply length cap. |
 Hotkey fixed at D (`GlobalPushToTalkShortcutMonitor.draftReplyKeyCode`); not in `ShortcutBindingStore`. The screenshot is 896 px on its long side (Wisp's model limit), so small chat text may be misread.
 
@@ -1578,6 +1581,7 @@ When the daily suggestions are built, `BrainMorningSuggestions` (`DynamicIsland/
 | `Email/EmailComposerWindowController.swift` | ~510 | The email composer panel (`EmailComposerModel` + `EmailComposerView`): writing placeholder, notice/discard banners, Send / Discard / More (Open in Mail, Open in Gmail, Copy). |
 | `Email/EmailDraftWriter.swift` | ~275 | Opens the composer for a request: Contacts → email address, screen OCR for screen-referring requests, the model call that writes the draft (retryable), and the `draft_email` agent tool. |
 | `MailInbox/MailInboxModel.swift` | ~580 | Pure Inbox core: `MailInboxMessage`/`Thread` (subject threading), `MailInboxImportancePolicy` (rules), `MailInboxTriagePrompt` (model prompt + lenient answer parsing), `MailInboxDraftPolicy` (when to draft ahead, draft request), `MailInboxScriptOutputParser`. Tested by `Tests/MailInbox`. |
+| `MailInbox/MailInboxMessageFinder.swift` | ~40 | The AppleScript handler that finds a message whose position has moved, nearest place first. |
 | `MailInbox/MailInboxReader.swift` | ~540 | Reads Mail.app over `osascript` off main: probe, quick id check, recent messages (bulk "every message" reads), bodies (budgeted), own addresses + who the user wrote to; `message://` open; error mapping (-1743, not running, timeout + kill). |
 | `MailInbox/MailInboxEngine.swift` | ~620 | `MailInboxPreferences` and the `MailInboxEngine` singleton: 10-minute sync while Mail is open, rules then model sorting, drafts ahead, corrections, reply into the composer, `inbox.json`. |
 | `WispWindow/MailInbox/MailInboxPage.swift` | ~560 | The Inbox page: turn-on card, Important / Everything else list with draft chips, thread detail (Reply, Open in Mail, move), settings sheet. |
@@ -1950,6 +1954,7 @@ running):
 ./Tests/WindowManagement/run.sh          # window layout command parsing, app matching, frame math
 ./Tests/EmailDraft/run.sh                # email drafts: request parsing, model reply → fields, address checks, Gmail link
 ./Tests/Meetings/run.sh                  # meetings: offer rules, audio windows, transcript text, summary parsing, notes document, Brain page (WISP_LIVE_OLLAMA=1: the local model's notes)
+./Tests/TalkChordLetters/run.sh          # which keys Wisp keeps from the app while the Talk chord is held
 ./Tests/MailInbox/run.sh                 # inbox: threading, sorting rules (bulk wording, notification subjects), corrections, triage parsing, drafts ahead, greetings, Mail script + body output
 ./Tests/ScreenWatcher/run.sh             # screen-watch request parsing, text matching, evaluator
 ./Tests/EditableConfirmation/run.sh      # editable confirmation fields: which, edit application, refusals

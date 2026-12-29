@@ -108,7 +108,9 @@ do {
 do {
     let store = makeStore("run")
     let id = hold(store, text("on my way"))!
+    check(store.action(withID: id)?.state.statusText == "Waiting for your OK", "a waiting one says it needs an OK")
     let ticket = store.beginRunning(actionID: id)
+    check(store.action(withID: id)?.state.statusText == "Running…", "one being sent doesn't ask for an OK")
     check(fileText(store).contains("\"running\""), "it is marked as running on disk before anything can run")
     check(ticket?.takeInput() == text("on my way"), "exactly the saved input runs")
     check(ticket?.takeInput() == nil, "a ticket works once")
@@ -117,6 +119,7 @@ do {
     // Wisp quits here.
     let relaunched = makeStore("run")
     check(relaunched.action(withID: id)?.state == .mayHaveHappened, "a quit midway reads as may have happened")
+    check(relaunched.action(withID: id)?.state.statusText == "This may have happened", "…and says so, not that it waits for an OK")
     check(relaunched.beginRunning(actionID: id) == nil, "…and is never run again")
     now = hours(48)
     relaunched.removeExpired()

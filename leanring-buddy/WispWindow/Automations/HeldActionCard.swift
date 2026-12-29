@@ -94,7 +94,7 @@ struct HeldActionCard: View {
         )
         .animation(WispMotion.quick, value: isSayingNo)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(AutomationDisplayText.heldActionTitle(toolName: heldAction.toolName)) needs your OK")
+        .accessibilityLabel("\(AutomationDisplayText.heldActionTitle(toolName: heldAction.toolName)). \(heldAction.state.statusText)")
     }
 
     private var sourceLine: String {

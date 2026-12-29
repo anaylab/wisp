@@ -16,7 +16,7 @@ import SwiftUI
 @MainActor
 final class NeedsYouDismissals: ObservableObject {
     static let shared = NeedsYouDismissals()
-    @Published var alertIDs: Set<String> = []
+    @Published var alerts = WispInboxDismissals()
 }
 
 struct NeedsYouList: View {
@@ -71,6 +71,8 @@ struct NeedsYouList: View {
         .task {
             while !Task.isCancelled {
                 localServicesHealth = await LocalServicesHealth.check()
+                if !localServicesHealth.isLocalModelUnreachable { dismissals.alerts.conditionCleared(id: "ollama") }
+                if !localServicesHealth.isVoiceServerUnreachable { dismissals.alerts.conditionCleared(id: "tts") }
                 try? await Task.sleep(nanoseconds: refreshIntervalSeconds * 1_000_000_000)
             }
         }
@@ -101,7 +103,7 @@ struct NeedsYouList: View {
                     .pointerCursor()
             }
             Button {
-                withAnimation(WispMotion.island) { _ = dismissals.alertIDs.insert(alert.id) }
+                withAnimation(WispMotion.island) { dismissals.alerts.dismiss(id: alert.id) }
                 if let automationAttentionItemID = alert.automationAttentionItemID {
                     automationEngine.dismissAttentionItem(id: automationAttentionItemID)
                 }
@@ -185,9 +187,9 @@ struct NeedsYouList: View {
             ))
         }
 
-        if companionManager.pendingToolConfirmation != nil {
+        if let confirmation = companionManager.pendingToolConfirmation {
             alerts.append(NeedsYouAlert(
-                id: "confirmation",
+                id: WispInboxDismissals.approvalID(forConfirmationWithID: confirmation.id),
                 symbolName: "hand.raised",
                 title: "Wisp is waiting for your ok",
                 detail: "The request is under the notch — allow it or cancel it there.",
@@ -296,7 +298,7 @@ struct NeedsYouList: View {
             ))
         }
 
-        return alerts.filter { !dismissals.alertIDs.contains($0.id) }
+        return alerts.filter { !dismissals.alerts.isDismissed(id: $0.id) }
     }
 
     /// The newest task from the last two hours that failed or was cut off by a

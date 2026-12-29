@@ -9,7 +9,7 @@ import SwiftUI
 @MainActor final class ProofreadResultPanel {
     private var panel: NSPanel?
 
-    func show(text: String?, explanation: String) {
+    func show(text: String?, explanation: String, title: String = "Proofread") {
         close()
 
         let panelSize = NSSize(width: 520, height: text == nil ? 200 : 420)
@@ -19,7 +19,7 @@ import SwiftUI
             backing: .buffered,
             defer: false
         )
-        newPanel.title = "Proofread"
+        newPanel.title = title
         newPanel.titlebarAppearsTransparent = true
         newPanel.isFloatingPanel = true
         newPanel.level = .floating

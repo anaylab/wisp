@@ -591,17 +591,23 @@ nonisolated struct MailReplyTarget: Equatable {
         let received = messages.filter { !othersAddresses($0[1]).isEmpty }
         guard let newest = received.min(by: { (Double($0[3]) ?? .infinity) < (Double($1[3]) ?? .infinity) }) else { return nil }
 
-        // Reply-To is where the sender asked for answers; it can be a list or a second address.
-        let replyTo = othersAddresses(newest[2])
-        let addresses = replyTo.isEmpty ? othersAddresses(newest[1]) : replyTo
         let senderName = displayName(in: newest[1])
-        let isSendersOwnAddress = addresses.count == 1 && EmailAddressList.parse(newest[1]).addresses.contains {
-            $0.caseInsensitiveCompare(addresses[0]) == .orderedSame
-        }
-        let toField = isSendersOwnAddress
-            ? EmailAddressList.fieldEntry(displayName: senderName ?? "", address: addresses[0])
-            : addresses.joined(separator: ", ")
+        let toField = toField(
+            senderName: senderName ?? "", senderAddress: othersAddresses(newest[1])[0],
+            replyTo: newest[2], ownAddresses: ownAddresses
+        )
         return MailReplyTarget(senderName: senderName, toField: toField)
+    }
+
+    /// Reply-To is where the sender asked for answers; it can be a list or a second address. The user's
+    /// own addresses in it are skipped, and with nothing left the answer goes to the sender.
+    static func toField(senderName: String, senderAddress: String, replyTo: String, ownAddresses: Set<String>) -> String {
+        let replyToAddresses = EmailAddressList.parse(replyTo).addresses.filter { !ownAddresses.contains($0.lowercased()) }
+        let addresses = replyToAddresses.isEmpty ? [senderAddress] : replyToAddresses
+        guard addresses.count == 1, addresses[0].caseInsensitiveCompare(senderAddress) == .orderedSame else {
+            return addresses.joined(separator: ", ")
+        }
+        return EmailAddressList.fieldEntry(displayName: senderName, address: addresses[0])
     }
 
     /// Without "Re:" and the like, and with any run of spaces or line breaks as one space.

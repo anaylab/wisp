@@ -764,6 +764,7 @@ final class CompanionManager: ObservableObject {
     func setListeningPaused(_ shouldPause: Bool) {
         guard shouldPause != isListeningPaused else { return }
         isListeningPaused = shouldPause
+        if !shouldPause { NeedsYouDismissals.shared.alerts.conditionCleared(id: "listening-paused") }
         // Pausing mid-hold would otherwise leave the recording running, since
         // the release that ends it is now ignored.
         if shouldPause && buddyDictationManager.isDictationInProgress {
@@ -4250,6 +4251,9 @@ extension CompanionManager {
                 print("✍️ Draft reply: the focused field isn't an email or message reply box")
             case .stopped:
                 self?.flashIsland(.idle, for: 0.1)
+            case .targetChanged(let replyText):
+                self?.flashIsland(.idle, for: 0.1)
+                DoubleTap.shared.offerToCopy(replyText)
             case .failed(let message):
                 self?.flashIsland(.error)
                 print("✍️ Draft reply failed: \(message)")

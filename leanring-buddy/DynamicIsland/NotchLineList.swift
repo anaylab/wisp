@@ -139,7 +139,7 @@ struct NotchLineList: View {
             items.append(Item(
                 line: NotchLine(
                     id: "held-\(heldAction.id)", kind: .approval,
-                    title: Self.title(of: heldAction), detail: "Waiting for your OK"
+                    title: Self.title(of: heldAction), detail: heldAction.state.statusText
                 ),
                 symbolName: heldAction.toolName == MessagingToolNames.sendIMessage ? "message" : "checklist",
                 buttonTitle: "Review", isProminent: true, perform: { WispWindowNavigator.open(.home) }
