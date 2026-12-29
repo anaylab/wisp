@@ -881,6 +881,7 @@ func messageShape(_ messages: [BuddyChatMessage]) -> [String] {
     await claudeSubscriptionProviderSuite()
     await chatGPTSubscriptionProviderSuite()
     await buddySteeringSuite()
+    await garbledToolCallSuite()
     await buddyTeamSuite()
     await buddyMemoryReviewSuite()
     await buddyFailoverSuite()

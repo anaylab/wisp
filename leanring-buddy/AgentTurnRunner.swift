@@ -117,6 +117,14 @@ final class AgentTurnRunner {
         /// here as not succeeded. Structured, so a finished turn can be offered as a learned
         /// shortcut without parsing History's step text back into JSON.
         var executedToolCalls: [ShortcutRecordedToolCall] = []
+        /// The model garbled its tool call again after being told, so what it was trying to do did
+        /// not happen. `terminalText` says so; the model's own words, often "done", are dropped.
+        var endedOnGarbledToolCall = false
+    }
+
+    /// Lets a caller that reports success or failure count such a run as failed.
+    struct GarbledToolCallError: LocalizedError {
+        let errorDescription: String?
     }
 
     private let modelProvider: any ModelProvider
@@ -195,6 +203,7 @@ final class AgentTurnRunner {
 
         var steps: [AgentStepRecord] = []
         var executedToolCalls: [ShortcutRecordedToolCall] = []
+        var hasRetriedGarbledToolCall = false
 
         // The conversation as typed messages, prior turns included. History
         // arrives already in this shape — the caller holds the canonical
@@ -338,6 +347,37 @@ final class AgentTurnRunner {
                 onStep(malformedStep)
             }
 
+            // Nothing but a garbled call: the tool never ran, whatever the text around it says
+            // ("Okay, I've set that reminder"). The model gets one chance to write it again.
+            if requestedCalls.isEmpty && !turn.malformedToolCallDescriptions.isEmpty {
+                // A reply that was only the tag has no blocks, and an empty message is rejected.
+                let assistantBlocks = turn.content.isEmpty
+                    ? [.text("(unreadable tool call)")]
+                    : turn.content
+                if !hasRetriedGarbledToolCall && !isFinalIteration {
+                    hasRetriedGarbledToolCall = true
+                    messages.append(BuddyChatMessage(role: .assistant, blocks: assistantBlocks))
+                    messages.append(BuddyChatMessage(
+                        role: .user,
+                        text: Self.garbledToolCallCorrection(for: turn.malformedToolCallDescriptions)
+                    ))
+                    continue
+                }
+                let failureText = executedToolCalls.contains(where: \.succeeded)
+                    ? "I couldn't finish that. The last tool request came out garbled, so that step wasn't done."
+                    : "I couldn't do that. The tool request came out garbled, so nothing was done. Try asking again."
+                messages.append(BuddyChatMessage(role: .assistant, text: failureText))
+                return Outcome(
+                    terminalText: failureText,
+                    steps: steps,
+                    hitIterationCap: false,
+                    messages: Array(messages[indexOfFirstMessageInThisTurn...]),
+                    usage: totalUsage,
+                    executedToolCalls: executedToolCalls,
+                    endedOnGarbledToolCall: true
+                )
+            }
+
             // No tools wanted, or none left to give — this is the answer.
             if requestedCalls.isEmpty || isFinalIteration {
                 // Released to speech only now, and only if the model neither
@@ -438,6 +478,11 @@ final class AgentTurnRunner {
                 )
             }
 
+            // Beside calls that did run, so the model doesn't count the garbled one among them.
+            if !turn.malformedToolCallDescriptions.isEmpty {
+                resultBlocks.append(.text(Self.garbledToolCallCorrection(for: turn.malformedToolCallDescriptions)))
+            }
+
             // Messages the user sent while this run worked join it here, after
             // the results, so the next model call answers with them in mind.
             if let takeSteeringMessages = toolkit.takeSteeringMessages {
@@ -474,6 +519,15 @@ final class AgentTurnRunner {
             usage: totalUsage,
             executedToolCalls: executedToolCalls
         )
+    }
+
+    /// What the model is told about calls that could not be read, quoting them so it can fix them.
+    private static func garbledToolCallCorrection(for descriptions: [String]) -> String {
+        """
+        [Automatic message from Wisp, not the user] This tool call was malformed, so it did not run and nothing was done:
+        \(descriptions.joined(separator: "\n").prefix(1500))
+        If it is still needed, write it again with complete, valid JSON. Otherwise answer without it, and don't say it was done.
+        """
     }
 
     /// Runs one tool, giving up after `perToolTimeoutSeconds`.

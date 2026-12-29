@@ -2205,6 +2205,7 @@ final class CompanionManager: ObservableObject {
                 // — the agent loop reports the messages it actually built, and
                 // the single-call path has only the question and the answer.
                 var messagesFromThisTurn: [BuddyChatMessage]
+                var turnEndedOnGarbledToolCall = false
                 if Self.isAgentModeEnabled {
                     // Tools are in play, so the reply may take several model
                     // calls. Hold off the keep-warm heartbeat for the duration
@@ -2240,11 +2241,15 @@ final class CompanionManager: ObservableObject {
                     fullResponseText = outcome.terminalText
                     usageCountsFromThisTurn = outcome.usage
                     messagesFromThisTurn = outcome.messages
-                    holdLearnedShortcutOfferIfPossible(
-                        transcript: transcript,
-                        historyTitle: historyTitle,
-                        agentOutcome: outcome
-                    )
+                    turnEndedOnGarbledToolCall = outcome.endedOnGarbledToolCall
+                    // Half a request isn't worth replaying.
+                    if !outcome.endedOnGarbledToolCall {
+                        holdLearnedShortcutOfferIfPossible(
+                            transcript: transcript,
+                            historyTitle: historyTitle,
+                            agentOutcome: outcome
+                        )
+                    }
                 } else {
                     AgentTaskRegistry.shared.appendStep(
                         AgentStepRecord(kind: .modelCall, summary: "Asking \(ActiveStackReadout.shared.chatModelName)"),
@@ -2536,7 +2541,11 @@ final class CompanionManager: ObservableObject {
                     }
                 }
 
-                AgentTaskRegistry.shared.finishTask(taskID, status: .succeeded, finalText: spokenText)
+                AgentTaskRegistry.shared.finishTask(
+                    taskID,
+                    status: turnEndedOnGarbledToolCall ? .failed(spokenText) : .succeeded,
+                    finalText: spokenText
+                )
                 UsageLogStore.shared.recordTurn(
                     providerIdentifier: usageLogProviderIdentifier,
                     counts: usageCountsFromThisTurn,
@@ -3551,6 +3560,9 @@ final class CompanionManager: ObservableObject {
             onNarration: { _ in },
             onStep: { _ in }
         )
+        if outcome.endedOnGarbledToolCall {
+            throw AgentTurnRunner.GarbledToolCallError(errorDescription: outcome.terminalText)
+        }
         return outcome.terminalText
     }
 
