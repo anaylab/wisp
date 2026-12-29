@@ -280,7 +280,7 @@ private struct ModelProviderCard: View {
                 .font(.system(size: 11))
                 .foregroundStyle(DS.Colors.warning)
                 .padding(.top, 1)
-            Text("What you ask goes to \(selectedProviderKind.displayName) over the network, with a picture of your screens when the question needs it. Local keeps everything on this Mac.")
+            Text("What you ask goes to \(selectedProviderKind.displayName) over the network, with a picture of the display you're using when the question needs it. Local keeps everything on this Mac.")
                 .font(.system(size: 10))
                 .foregroundStyle(DS.Colors.warningText)
                 .fixedSize(horizontal: false, vertical: true)

@@ -854,7 +854,12 @@ final class CompanionManager: ObservableObject {
         liveTranscript = partialTranscript
     }
 
+    /// Whether the pointer says which display the question is about. False once a question is typed or
+    /// a button in Wisp is clicked, since the pointer is then on Wisp itself.
+    private var questionGoesByPointer = false
+
     private func startSpeculativeScreenCapture() {
+        questionGoesByPointer = true
         speculativeScreenCaptureTask?.cancel()
         speculativeScreenCaptureTask = Task {
             try await CompanionScreenCaptureUtility.captureAllScreensAsJPEG()
@@ -1576,6 +1581,7 @@ final class CompanionManager: ObservableObject {
         ttsProvider.stopPlayback()
         liveTranscript = ""
         startSpeculativeScreenCapture()
+        questionGoesByPointer = false
 
         pendingKeyboardShortcutStartTask?.cancel()
         pendingKeyboardShortcutStartTask = Task {
@@ -1642,6 +1648,7 @@ final class CompanionManager: ObservableObject {
         // Let the composer window finish closing before the screenshot is taken,
         // so it is not captured in the frame the model sees.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.questionGoesByPointer = false
             self?.sendTranscriptToClaudeWithScreenshot(transcript: trimmedQuery)
         }
     }
@@ -1762,6 +1769,7 @@ final class CompanionManager: ObservableObject {
         // A short delay lets the panels finish animating out so they are not
         // captured in the screenshot the turn is about to take.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.questionGoesByPointer = false
             self?.sendTranscriptToClaudeWithScreenshot(
                 transcript: skillInstruction,
                 historyTitle: AgentTaskRecord.skillRunTitlePrefix + skillName
@@ -1831,6 +1839,7 @@ final class CompanionManager: ObservableObject {
 
         // Let the panels finish animating out before the capture.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.questionGoesByPointer = false
             self?.sendTranscriptToClaudeWithScreenshot(
                 transcript: routinePrompt,
                 historyTitle: AgentTaskRecord.routineRunTitlePrefix + routine.name
@@ -1884,21 +1893,35 @@ final class CompanionManager: ObservableObject {
         }
     }
 
+    /// False when the front app is on a display that was left out, so its button list must be too.
+    private static func isWindow(_ windowFrame: CGRect?, shownIn captures: [CompanionScreenCapture]) -> Bool {
+        guard let windowFrame else { return true }
+        return captures.contains { $0.displayFrame.intersects(windowFrame) }
+    }
+
     /// Answers `look_at_screen`. Hands over the screen from the moment of the question, which is what
     /// the user meant and not whatever they opened since, unless a tool has changed it meanwhile.
     private static func lookAtScreen(
         updating screen: ScreenSeenByModel,
         accessibilityElementSnapshotTask: Task<AccessibilityElementSnapshot?, Never>?,
+        frontWindowFrame: CGRect?,
+        question: String,
+        goesByPointer: Bool,
         screenMayHaveChanged: Bool
     ) async -> AgentScreenLook? {
         if screenMayHaveChanged || screen.captures.isEmpty {
             async let freshElements = AccessibilityElementSnapshotter.captureFrontmostApplicationSnapshot()
             guard let freshCaptures = try? await CompanionScreenCaptureUtility.captureAllScreensAsJPEG(),
                   !freshCaptures.isEmpty else { return nil }
-            screen.captures = freshCaptures
-            screen.accessibilityElementSnapshot = await freshElements
+            let freshWindowFrame = CompanionScreenCaptureUtility.frontWindowFrame()
+            screen.captures = CompanionScreenCaptureUtility.onlyDisplayInUse(
+                freshCaptures, question: question, frontWindowFrame: freshWindowFrame, goesByPointer: goesByPointer
+            )
+            let elements = await freshElements
+            screen.accessibilityElementSnapshot = isWindow(freshWindowFrame, shownIn: screen.captures) ? elements : nil
         } else {
-            screen.accessibilityElementSnapshot = await accessibilityElementSnapshotTask?.value
+            let elements = await accessibilityElementSnapshotTask?.value
+            screen.accessibilityElementSnapshot = isWindow(frontWindowFrame, shownIn: screen.captures) ? elements : nil
         }
         screen.screenTextSnapshot = await ScreenTextRecognizer.shared.snapshot(
             for: screen.captures,
@@ -2176,12 +2199,25 @@ final class CompanionManager: ObservableObject {
                         ? Task { await AccessibilityElementSnapshotter.captureFrontmostApplicationSnapshot() }
                         : nil
 
-                // Every connected display goes along, so the model sees the whole workspace.
+                // The local model sees every connected display. A cloud model is sent the one in use.
+                let sendsOnlyDisplayInUse = !isSelectedModelProviderLocal
+                let frontWindowFrame = CompanionScreenCaptureUtility.frontWindowFrame()
+                let goesByPointer = questionGoesByPointer
                 PerfMetricsRecorder.shared.beginPhase(.screenCapture)
-                let screenCaptures = try await claimScreenCaptures()
+                let allScreenCaptures = try await claimScreenCaptures()
                 PerfMetricsRecorder.shared.endPhase(.screenCapture)
+                let screenCaptures = sendsOnlyDisplayInUse
+                    ? CompanionScreenCaptureUtility.onlyDisplayInUse(
+                        allScreenCaptures,
+                        question: transcript,
+                        frontWindowFrame: frontWindowFrame,
+                        selectedDisplayFrame: focusedScreenRegion?.displayFrameInAppKitCoordinates,
+                        goesByPointer: goesByPointer
+                    )
+                    : allScreenCaptures
 
                 let accessibilityElementSnapshot = shouldAttachScreenshot
+                    && Self.isWindow(frontWindowFrame, shownIn: screenCaptures)
                     ? await accessibilityElementSnapshotTask?.value
                     : nil
                 // On-device OCR of the same screenshots, started when they were
@@ -2307,6 +2343,9 @@ final class CompanionManager: ObservableObject {
                             await Self.lookAtScreen(
                                 updating: screenSeenByModel,
                                 accessibilityElementSnapshotTask: accessibilityElementSnapshotTask,
+                                frontWindowFrame: frontWindowFrame,
+                                question: transcript,
+                                goesByPointer: goesByPointer,
                                 screenMayHaveChanged: screenMayHaveChanged
                             )
                         }

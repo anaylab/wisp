@@ -49,7 +49,7 @@ enum EmailDraftWriter {
 
         // Read before the composer opens, so the read is of the user's work
         // (Wisp's own windows are excluded from capture anyway).
-        let screenText = emailDraftRequest.refersToScreen ? await readScreenText() : nil
+        let screenText = emailDraftRequest.refersToScreen ? await readScreenText(request: transcript) : nil
 
         let composerController = EmailComposerWindowController.shared
         let composerModel = composerController.open(
@@ -151,9 +151,13 @@ enum EmailDraftWriter {
 
     // MARK: - Screen
 
-    private static func readScreenText() async -> String? {
-        guard let screenCaptures = try? await CompanionScreenCaptureUtility.captureAllScreensAsJPEG(),
-              let screenTextSnapshot = await ScreenTextRecognizer.shared.snapshot(
+    private static func readScreenText(request: String) async -> String? {
+        guard let allCaptures = try? await CompanionScreenCaptureUtility.captureAllScreensAsJPEG() else { return nil }
+        // "This email" is on the display in use; the rest stays out of what a cloud model reads.
+        let screenCaptures = CompanionScreenCaptureUtility.onlyDisplayInUse(
+            allCaptures, question: request, frontWindowFrame: CompanionScreenCaptureUtility.frontWindowFrame()
+        )
+        guard let screenTextSnapshot = await ScreenTextRecognizer.shared.snapshot(
                 for: screenCaptures,
                 waitingAtMost: ScreenTextRecognizer.toolWaitBudgetSeconds,
                 maximumLineCount: AgentToolRegistry.readScreenTextMaximumLineCount,

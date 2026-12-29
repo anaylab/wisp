@@ -648,7 +648,11 @@ named "Wisp Today"; study blocks are written only after one approval card (`wisp
   costs one more call, a wrong match sends the screen off the Mac). Otherwise a note says it isn't attached and the run offers `look_at_screen`
   (`AgentRunToolkit.lookAtScreen`, handled in `AgentTurnRunner`, never in the registry); `read_screen_text` is held back for that turn. A look hands
   over the captures from the moment of the question, or fresh ones once another tool has run, and tags then resolve against those
-  (`CompanionManager.ScreenSeenByModel`). Usage log and History record it. Tested by `Tests/AgentRuntimeIntegration/LookAtScreenTests.swift`
+  (`CompanionManager.ScreenSeenByModel`). Usage log and History record it. **A cloud model gets one display** (`DisplayInUse`, pure;
+  `CompanionScreenCaptureUtility.onlyDisplayInUse`): a selected part's own, else the pointer's for a spoken question, else (typed, or a button in
+  Wisp) the one with the front window; the label says others were left out, and "my other screen" / "both screens" sends them all. The front
+  app's element list goes only if its window is on a sent display. The local model still sees every display. `read_screen_text` (unless
+  `all_displays`) and email drafts read the display in use, whatever the model; an automation's Screen text source still reads all. Tested by `Tests/AgentRuntimeIntegration/LookAtScreenTests.swift`
   (live on Haiku with `WISP_LIVE_LOOK=1`, using a drawn picture).
 - **Element Pointing**: the model embeds `[POINT:x,y:label:screenN]` tags; `CompanionManager`
   parses them and turns each into a `.marker` `ScreenAnnotation` (a point in the screenshot's

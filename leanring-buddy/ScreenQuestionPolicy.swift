@@ -15,7 +15,8 @@ enum ScreenQuestionPolicy {
     /// Whether the wording can only be about what is on screen.
     static func isClearlyAboutScreen(_ question: String) -> Bool {
         let text = question.lowercased().replacingOccurrences(of: "’", with: "'")
-        return patterns.contains { text.range(of: $0, options: .regularExpression) != nil }
+        return DisplayInUse.asksAboutOtherDisplays(text)
+            || patterns.contains { text.range(of: $0, options: .regularExpression) != nil }
     }
 
     private static let thingsOnScreen = "page|tab|window|app|website|site|screen|error|message|email|document|doc|pdf|file|code|function|line|paragraph|sentence|text|article|chart|graph|diagram|table|image|picture|photo|video|question|problem|equation|button|icon|menu|dialog|popup|form|field|slide|spreadsheet"

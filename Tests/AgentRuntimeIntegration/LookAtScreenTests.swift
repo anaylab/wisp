@@ -27,6 +27,8 @@ import Foundation
         check("waits to be asked: \(question)", !ScreenQuestionPolicy.isClearlyAboutScreen(question))
     }
 
+    displayInUseSuite()
+
     let picture = Data([0xFF, 0xD8, 0xFF, 0x01])
     final class Looks: @unchecked Sendable { var screenMayHaveChanged: [Bool] = [] }
     func images(in message: BuddyChatMessage?) -> Int {
@@ -91,6 +93,47 @@ import Foundation
     if ProcessInfo.processInfo.environment["WISP_LIVE_LOOK"] == "1" { await liveLookAtScreen() }
 }
 
+/// Made-up layouts, so it runs the same on a Mac with one display.
+@MainActor private func displayInUseSuite() {
+    section("Display in use: a cloud model is sent one display")
+    let laptop = CGRect(x: 0, y: 0, width: 1512, height: 982)
+    let monitor = CGRect(x: 1512, y: -200, width: 2560, height: 1440)
+    let third = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+    let windowOnMonitor = CGRect(x: 1700, y: 100, width: 900, height: 700)
+    func capture(_ frame: CGRect, holdsPointer: Bool) -> CompanionScreenCapture {
+        CompanionScreenCapture(
+            imageData: Data(), label: "original", isCursorScreen: holdsPointer,
+            displayWidthInPoints: Int(frame.width), displayHeightInPoints: Int(frame.height), displayFrame: frame,
+            screenshotWidthInPixels: 896, screenshotHeightInPixels: 582)
+    }
+    let desk = [capture(laptop, holdsPointer: true), capture(monitor, holdsPointer: false), capture(third, holdsPointer: false)]
+    func sent(
+        _ question: String = "explain this", window: CGRect? = windowOnMonitor, selected: CGRect? = nil, goesByPointer: Bool = false
+    ) -> [CompanionScreenCapture] {
+        CompanionScreenCaptureUtility.onlyDisplayInUse(
+            desk, question: question, frontWindowFrame: window, selectedDisplayFrame: selected, goesByPointer: goesByPointer)
+    }
+
+    check("typed: the display with the window in use, not the pointer's", sent().map(\.displayFrame) == [monitor])
+    check("spoken: the display the pointer is on", sent(goesByPointer: true).map(\.displayFrame) == [laptop])
+    check("typed with no window: the pointer's display", sent(window: nil).map(\.displayFrame) == [laptop])
+    check("a selected part: its own display", sent(selected: third, goesByPointer: true).map(\.displayFrame) == [third])
+    check("a window across two: the one holding most of it",
+          sent(window: CGRect(x: 1400, y: 0, width: 800, height: 600)).map(\.displayFrame) == [monitor])
+    check("a window on no display: the pointer's", sent(window: CGRect(x: 9000, y: 9000, width: 300, height: 300)).map(\.displayFrame) == [laptop])
+    check("the label says others were left out", sent().first?.label.contains("2 other screens not attached") == true, sent().first?.label ?? "nil")
+    for question in ["What's on my other screen?", "compare both screens", "look at all my screens", "read the second monitor"] {
+        check("sends every display: \(question)", sent(question).count == 3)
+        check("and counts as a screen question: \(question)", ScreenQuestionPolicy.isClearlyAboutScreen(question))
+    }
+    for question in ["best external monitor to buy", "what's on my screen", "show me all monitors under $200", "the other day my screen froze"] {
+        check("doesn't name another display: \(question)", !DisplayInUse.asksAboutOtherDisplays(question))
+    }
+    let onlyOne = CompanionScreenCaptureUtility.onlyDisplayInUse(
+        [capture(laptop, holdsPointer: true)], question: "explain this", frontWindowFrame: windowOnMonitor)
+    check("one display: unchanged", onlyOne.count == 1 && onlyOne.first?.label == "original")
+}
+
 /// Wisp's own system prompt, read from the source because it is private to CompanionManager.
 private func companionSystemPrompt() -> String? {
     guard let source = try? String(contentsOfFile: "leanring-buddy/CompanionManager.swift", encoding: .utf8),
@@ -101,6 +144,9 @@ private func companionSystemPrompt() -> String? {
 
 @MainActor private func liveLookAtScreen() async {
     section("Look at screen: live with Claude Haiku")
+    let frontWindow = CompanionScreenCaptureUtility.frontWindowFrame()
+    check("live look: the front window is found on a display",
+          frontWindow.map { frame in NSScreen.screens.contains { $0.frame.intersects(frame) } } == true, "\(String(describing: frontWindow))")
     let worksheet = """
     History essay draft
     The canal opened in 1825 and cut shipping costs.
